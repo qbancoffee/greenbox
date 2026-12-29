@@ -119,10 +119,16 @@ These older versions also work:
 
 Other machines and extras (the menu marks a computer "ROM missing"
 until its ROM is there):
-    hdbdw3*.rom      HDB-DOS for DriveWire: built in, not needed
-                     (a copy here replaces the built-in one)
+    HDB-DOS, for DriveWire. Built in if you built the image yourself; the
+    images from the Releases page need it here (README.md says how to
+    make it):
+        hdbdw3cc1.rom         CoCo 1
+        hdbdw3cc2.rom         CoCo 2
+        hdbdw3cc3.rom         CoCo 3
+        hdbdw3dgnsy6551.rom   Dragon 64 / Tano Dragon
     d32.rom          Dragon 32
-    d64rom1.rom + d64rom2.rom   Dragon 64 / Tano Dragon / Dragon 200-E
+    d64rom1.rom + d64rom2.rom   Dragon 64 / Tano Dragon
+    d200e_1.rom + d200e_2.rom + d200e_26.rom   Dragon 200-E
     mc10.rom         Tandy MC-10;   alice.rom: Matra Alice
 
 You only need the ROMs for the model you want to run:
@@ -387,8 +393,8 @@ You need:
     a second USB serial adapter;
   - a NULL-MODEM cable between the two (transmit and receive crossed).
     A plain "straight" serial cable will not work.
-HDB-DOS for DriveWire is built in (assembled from the free ToolShed
-source).
+  - HDB-DOS in the roms folder, if you use an image from the Releases
+    page (see step 3). Built in if you built the image yourself.
 
 1. On the other computer, start a DriveWire server (for example
    DriveWire 4 or pyDriveWire). Point it at that computer's serial port

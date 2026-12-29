@@ -2,6 +2,11 @@
 
 **Turn an old PC into a dedicated Tandy Color Computer or Dragon.**
 
+### [⬇ Download the latest release for testing](https://github.com/qbancoffee/greenbox/releases)
+
+Most people want `greenbox-usb.img`, for a USB stick. You also need to
+[add your own ROM files](#files-you-need-to-add).
+
 GreenBox is a bootable USB stick image (and ISO) for x86 PCs. Write it to
 a stick, copy your ROMs onto it, and boot: the green CoCo screen appears,
 with no desktop, no login and no Linux boot messages. Install it onto the
@@ -18,49 +23,33 @@ starts until you copy your own into the `roms` folder of the stick (the
 `GBOXDATA` drive). Without them the screen shows only a checkerboard of
 characters. The file names must be exactly these, in lower case.
 
-**To run a computer**
+| Computer | To run it | For floppy disk images (`.dsk`), add | For DriveWire, add (HDB-DOS) |
+|---|---|---|---|
+| CoCo 1 | `bas13.rom`, `extbas11.rom` | `disk11.rom` | `hdbdw3cc1.rom` |
+| CoCo 2 | `bas13.rom`, `extbas11.rom` | `disk11.rom` | `hdbdw3cc2.rom` |
+| CoCo 3 (NTSC), also with the 6309 | `coco3.rom` | `disk11.rom` | `hdbdw3cc3.rom` |
+| CoCo 3 (PAL), also with the 6309 | `coco3p.rom` | `disk11.rom` | `hdbdw3cc3.rom` |
+| Dragon 64, Tano Dragon | `d64rom1.rom`, `d64rom2.rom` | `ddos12a.rom` | `hdbdw3dgnsy6551.rom` |
+| Dragon 32 | `d32.rom` | `ddos12a.rom` | not available |
+| Dragon 200-E | `d200e_1.rom`, `d200e_2.rom`, `d200e_26.rom` | `ddos12a.rom` | not available |
+| Dragon Professional | `alpha-boot-v1.0.rom`, `alpha-basic.rom` | not tested | not available |
+| Deluxe CoCo | `deluxe.rom` | not tested | `hdbdw3cc2.rom` (not tested) |
+| Tandy MC-10 | `mc10.rom` | not available | not available |
+| Matra Alice | `alice.rom` | not available | not available |
 
-| Computer | Files in `roms` |
-|---|---|
-| CoCo 1, CoCo 2 | `bas13.rom` and `extbas11.rom` |
-| CoCo 3 (NTSC), also with the 6309 | `coco3.rom` |
-| CoCo 3 (PAL), also with the 6309 | `coco3p.rom` |
-| Deluxe CoCo | `deluxe.rom` |
-| Dragon 32 | `d32.rom` |
-| Dragon 64, Tano Dragon | `d64rom1.rom` and `d64rom2.rom` |
-| Dragon 200-E | `d200e_1.rom`, `d200e_2.rom` and `d200e_26.rom` |
-| Dragon Professional | `alpha-boot-v1.0.rom` and `alpha-basic.rom` |
-| Tandy MC-10 | `mc10.rom` |
-| Matra Alice | `alice.rom` |
+You only need the files for the computers you want to use. Older versions also
+work: `bas12.rom` or `bas11.rom`, `extbas10.rom`, `disk10.rom`, and
+`sdose6.rom` (SuperDOS) for the Dragons.
 
-You only need the files for the computers you want to use. The CoCo 1 and 2
-start with `bas13.rom` if it is there, and otherwise use an older version
-(`bas12.rom`, `bas11.rom`).
+**HDB-DOS** is the disk system that DriveWire needs. The images on the
+Releases page do not include it, so copy its file into `roms` like the others.
+If you build GreenBox yourself with `make`, it is built in.
+To make the files, see [Making the HDB-DOS files](#making-the-hdb-dos-files).
 
-**To use floppy disk images** (`.dsk`), add:
-
-| Computer | File |
-|---|---|
-| CoCo 1, 2, 3 | `disk11.rom` (or `disk10.rom`) |
-| Dragon 32, 64, Tano, 200-E | `ddos12a.rom` (DragonDOS) or `sdose6.rom` (SuperDOS) |
-
-**To use DriveWire**, add HDB-DOS for your computer, besides its files from
-the first table. The disk ROMs above are not needed for it.
-
-| Computer | File | DriveWire server speed |
-|---|---|---|
-| CoCo 1 | `hdbdw3cc1.rom` | 38400 |
-| CoCo 2 | `hdbdw3cc2.rom` | 57600 |
-| CoCo 3 | `hdbdw3cc3.rom` | 115200 |
-| Dragon 64, Tano Dragon | `hdbdw3dgnsy6551.rom` | 19200 |
-
-HDB-DOS comes from the [ToolShed project](https://github.com/nitros9project/toolshed).
-If you build GreenBox yourself with `make`, it is built in and you need not
-add it; the images made with `make share` leave it out (see
-[Licensing](#licensing)). You also need a serial port or USB serial adapter,
-a null-modem cable, and a DriveWire server on another computer: see
-[QUICKSTART.txt](QUICKSTART.txt). DriveWire is not available on the other
-computers.
+DriveWire also needs a serial port or USB serial adapter, a null-modem cable,
+and a DriveWire server on another computer. Set the server to 38400 baud for a
+CoCo 1, 57600 for a CoCo 2, 115200 for a CoCo 3, or 19200 for a Dragon 64 or
+Tano. See [QUICKSTART.txt](QUICKSTART.txt).
 
 ## Overview
 
@@ -132,7 +121,8 @@ to real CoCo hardware, is on hold until the adapter hardware is built.
 * **DriveWire** over a USB serial adapter to a DriveWire server on another
   computer through the emulated CoCo's own serial port, like a real CoCo
   (38400, 57600 or 115200 baud for the CoCo 1, 2 and 3), or the Dragon 64's
-  and Tano Dragon's (19200). HDB-DOS is built in.
+  and Tano Dragon's (19200). Needs HDB-DOS, see
+  [Files you need to add](#files-you-need-to-add).
 * **The CoCo's or Dragon 64's own serial port**: terminal programs, modems,
   `DLOAD` and printers, through a USB serial adapter or a serial
   port built into the PC. For the other computers, a simpler substitute
@@ -268,6 +258,23 @@ an image).
   misbehaves.
 * In QEMU, a root login (no password, development only) is on the serial
   console.
+
+## Making the HDB-DOS files
+
+Only for the images from the Releases page, and only for DriveWire. On Linux,
+install `git`, `make` and [lwtools](http://www.lwtools.ca/), then:
+
+```sh
+git clone -b v2.7.0 https://github.com/nitros9project/toolshed
+cd toolshed/cocoroms
+lwasm --symbol-dump --no-output equates.asm bas.asm extbas.asm > ecb_equates.asm
+cd ../hdbdos
+make AS="lwasm -r --pragma=condundefzero,nodollarlocal,noindex0tonone" \
+     hdbdw3cc1.rom hdbdw3cc2.rom hdbdw3cc3.rom hdbdw3dgnsy6551.rom
+```
+
+Copy the four `.rom` files from `toolshed/hdbdos` into the `roms` folder of
+the stick.
 
 ## What the build downloads ready-made
 
