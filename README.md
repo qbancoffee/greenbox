@@ -23,33 +23,45 @@ starts until you copy your own into the `roms` folder of the stick (the
 `GBOXDATA` drive). Without them the screen shows only a checkerboard of
 characters. The file names must be exactly these, in lower case.
 
-| Computer | To run it | For floppy disk images (`.dsk`), add | For DriveWire, add (HDB-DOS) |
-|---|---|---|---|
-| CoCo 1 | `bas13.rom`, `extbas11.rom` | `disk11.rom` | `hdbdw3cc1.rom` |
-| CoCo 2 | `bas13.rom`, `extbas11.rom` | `disk11.rom` | `hdbdw3cc2.rom` |
-| CoCo 3 (NTSC), also with the 6309 | `coco3.rom` | `disk11.rom` | `hdbdw3cc3.rom` |
-| CoCo 3 (PAL), also with the 6309 | `coco3p.rom` | `disk11.rom` | `hdbdw3cc3.rom` |
-| Dragon 64, Tano Dragon | `d64rom1.rom`, `d64rom2.rom` | `ddos12a.rom` | `hdbdw3dgnsy6551.rom` |
-| Dragon 32 | `d32.rom` | `ddos12a.rom` | not available |
-| Dragon 200-E | `d200e_1.rom`, `d200e_2.rom`, `d200e_26.rom` | `ddos12a.rom` | not available |
-| Dragon Professional | `alpha-boot-v1.0.rom`, `alpha-basic.rom` | not tested | not available |
-| Deluxe CoCo | `deluxe.rom` | not tested | `hdbdw3cc2.rom` (not tested) |
-| Tandy MC-10 | `mc10.rom` | not available | not available |
-| Matra Alice | `alice.rom` | not available | not available |
+**ROMs**
+
+| Computer | To run it | For floppy disk images (`.dsk`), add |
+|---|---|---|
+| CoCo 1 | `bas13.rom`, `extbas11.rom` | `disk11.rom` |
+| CoCo 2 | `bas13.rom`, `extbas11.rom` | `disk11.rom` |
+| CoCo 3 (NTSC), also with the 6309 | `coco3.rom` | `disk11.rom` |
+| CoCo 3 (PAL), also with the 6309 | `coco3p.rom` | `disk11.rom` |
+| Dragon 64, Tano Dragon | `d64rom1.rom`, `d64rom2.rom` | `ddos12a.rom` |
+| Dragon 32 | `d32.rom` | `ddos12a.rom` |
+| Dragon 200-E | `d200e_1.rom`, `d200e_2.rom`, `d200e_26.rom` | `ddos12a.rom` |
+| Dragon Professional | `alpha-boot-v1.0.rom`, `alpha-basic.rom` | not tested |
+| Deluxe CoCo | `deluxe.rom` | not tested |
+| Tandy MC-10 | `mc10.rom` | not available |
+| Matra Alice | `alice.rom` | not available |
 
 You only need the files for the computers you want to use. Older versions also
 work: `bas12.rom` or `bas11.rom`, `extbas10.rom`, `disk10.rom`, and
 `sdose6.rom` (SuperDOS) for the Dragons.
 
-**HDB-DOS** is the disk system that DriveWire needs. The images on the
-Releases page do not include it, so copy its file into `roms` like the others.
-If you build GreenBox yourself with `make`, it is built in.
-To make the files, see [Making the HDB-DOS files](#making-the-hdb-dos-files).
+**HDB-DOS files, for DriveWire**
 
-DriveWire also needs a serial port or USB serial adapter, a null-modem cable,
-and a DriveWire server on another computer. Set the server to 38400 baud for a
-CoCo 1, 57600 for a CoCo 2, 115200 for a CoCo 3, or 19200 for a Dragon 64 or
-Tano. See [QUICKSTART.txt](QUICKSTART.txt).
+To use DriveWire, also copy the HDB-DOS file for your computer into the same
+`roms` folder:
+
+| Computer | HDB-DOS file | DriveWire server speed |
+|---|---|---|
+| CoCo 1 | `hdbdw3cc1.rom` | 38400 |
+| CoCo 2 | `hdbdw3cc2.rom` | 57600 |
+| CoCo 3 | `hdbdw3cc3.rom` | 115200 |
+| Dragon 64 | `hdbdw3dgnsy6551.rom` | 19200 |
+| Tano Dragon | `hdbdw3dgnsy6551.rom` | 19200 |
+| Dragon 32, Dragon 200-E | DriveWire not available | |
+
+The images on the Releases page do not include these files: see
+[Making the HDB-DOS files](#making-the-hdb-dos-files). If you build GreenBox
+yourself with `make`, they are built in. DriveWire also needs a serial port or
+USB serial adapter, a null-modem cable, and a DriveWire server on another
+computer: see [QUICKSTART.txt](QUICKSTART.txt).
 
 ## Overview
 
