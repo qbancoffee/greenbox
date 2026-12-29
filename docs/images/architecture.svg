@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1010" width="1400" height="1010" font-family="DejaVu Sans, Verdana, Arial, sans-serif" role="img" aria-labelledby="t d"><title id="t">How GreenBox is built</title><desc id="d">The PC boots Linux from the stick and starts the XRoar emulator. Its screen, keys, sound, cassette port, serial port and disks each connect through software and Linux drivers to the PC's hardware.</desc><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1d2b1f"/></marker></defs>
+<rect x="1" y="1" width="1398" height="1008" rx="14" fill="#ffffff" stroke="#b9c4bb" stroke-width="1.5"/>
+<text x="700.0" y="44" font-size="26" font-weight="bold" fill="#1d2b1f" text-anchor="middle">How GreenBox is built</text>
+<text x="24" y="112" font-size="15" font-weight="bold" fill="#1d2b1f" text-anchor="start">Power on</text>
+<rect x="170" y="74" width="209" height="66" rx="8" fill="#f6f6f2" stroke="#7a7a6a" stroke-width="1.5"/>
+<text x="274.5" y="103.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">BIOS or UEFI</text>
+<text x="274.5" y="122.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">the PC&#x27;s firmware</text>
+<rect x="417" y="74" width="209" height="66" rx="8" fill="#f6f6f2" stroke="#7a7a6a" stroke-width="1.5"/>
+<text x="521.5" y="103.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">GRUB</text>
+<text x="521.5" y="122.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">boot loader, hidden</text>
+<line x1="382" y1="107" x2="414" y2="107" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)"/>
+<rect x="664" y="74" width="209" height="66" rx="8" fill="#f6f6f2" stroke="#7a7a6a" stroke-width="1.5"/>
+<text x="768.5" y="103.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Linux</text>
+<text x="768.5" y="122.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">read-only system</text>
+<line x1="629" y1="107" x2="661" y2="107" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)"/>
+<rect x="911" y="74" width="209" height="66" rx="8" fill="#f6f6f2" stroke="#7a7a6a" stroke-width="1.5"/>
+<text x="1015.5" y="103.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">greenbox-session</text>
+<text x="1015.5" y="122.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">reads greenbox.env</text>
+<line x1="876" y1="107" x2="908" y2="107" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)"/>
+<rect x="1158" y="74" width="209" height="66" rx="8" fill="#f6f6f2" stroke="#7a7a6a" stroke-width="1.5"/>
+<text x="1262.5" y="103.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">XRoar</text>
+<text x="1262.5" y="122.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">fills the screen</text>
+<line x1="1123" y1="107" x2="1155" y2="107" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)"/>
+<text x="170" y="178" font-size="13.5" font-weight="normal" fill="#4d5c50" text-anchor="start">Ctrl+Alt+O stops XRoar and opens the settings menu (greenbox-menu), which edits greenbox.env.</text>
+<rect x="12" y="222" width="1376" height="104" rx="10" fill="#d9f2d0" stroke="none" stroke-width="0"/>
+<text x="24" y="259.0" font-size="15" font-weight="bold" fill="#1d2b1f" text-anchor="start">XRoar</text>
+<text x="24" y="279.0" font-size="13" font-weight="normal" fill="#1d2b1f" text-anchor="start">the emulated</text>
+<text x="24" y="299.0" font-size="13" font-weight="normal" fill="#1d2b1f" text-anchor="start">CoCo/Dragon</text>
+<rect x="170" y="234" width="188" height="80" rx="8" fill="#f4fff0" stroke="#3f8f2f" stroke-width="1.5"/>
+<text x="264.0" y="270.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Screen</text>
+<text x="264.0" y="289.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">green text, graphics</text>
+<rect x="372" y="234" width="188" height="80" rx="8" fill="#f4fff0" stroke="#3f8f2f" stroke-width="1.5"/>
+<text x="466.0" y="270.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Keys, joysticks</text>
+<text x="466.0" y="289.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">the computer&#x27;s own</text>
+<rect x="574" y="234" width="188" height="80" rx="8" fill="#f4fff0" stroke="#3f8f2f" stroke-width="1.5"/>
+<text x="668.0" y="270.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Sound</text>
+<text x="668.0" y="289.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">the computer&#x27;s speaker</text>
+<rect x="776" y="234" width="188" height="80" rx="8" fill="#f4fff0" stroke="#3f8f2f" stroke-width="1.5"/>
+<text x="870.0" y="270.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Cassette port</text>
+<text x="870.0" y="289.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">CLOAD, CSAVE</text>
+<rect x="978" y="234" width="188" height="80" rx="8" fill="#f4fff0" stroke="#3f8f2f" stroke-width="1.5"/>
+<text x="1072.0" y="270.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Serial port</text>
+<text x="1072.0" y="289.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">PRINT#-2, DriveWire</text>
+<rect x="1180" y="234" width="188" height="80" rx="8" fill="#f4fff0" stroke="#3f8f2f" stroke-width="1.5"/>
+<text x="1274.0" y="270.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Disks and ROMs</text>
+<text x="1274.0" y="289.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">.dsk images, .rom files</text>
+<rect x="12" y="372" width="1376" height="118" rx="10" fill="#fdeccb" stroke="none" stroke-width="0"/>
+<text x="24" y="426.0" font-size="15" font-weight="bold" fill="#1d2b1f" text-anchor="start">Software</text>
+<text x="24" y="446.0" font-size="13" font-weight="normal" fill="#1d2b1f" text-anchor="start">in between</text>
+<rect x="170" y="384" width="188" height="94" rx="8" fill="#fffaf0" stroke="#b9790f" stroke-width="1.5"/>
+<text x="264.0" y="418.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">SDL2 + Mesa</text>
+<text x="264.0" y="437.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">draws straight to</text>
+<text x="264.0" y="455.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">the screen, no desktop</text>
+<rect x="372" y="384" width="188" height="94" rx="8" fill="#fffaf0" stroke="#b9790f" stroke-width="1.5"/>
+<text x="466.0" y="418.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">SDL2</text>
+<text x="466.0" y="437.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">greenbox-keys adds the</text>
+<text x="466.0" y="455.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">menu and volume keys</text>
+<rect x="574" y="384" width="188" height="94" rx="8" fill="#fffaf0" stroke="#b9790f" stroke-width="1.5"/>
+<text x="668.0" y="427.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">SDL2</text>
+<text x="668.0" y="446.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">sound output</text>
+<rect x="776" y="384" width="188" height="94" rx="8" fill="#fffaf0" stroke="#b9790f" stroke-width="1.5"/>
+<text x="870.0" y="418.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">libgreenbox-tape</text>
+<text x="870.0" y="437.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">cassette to and from</text>
+<text x="870.0" y="455.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">the sound card</text>
+<rect x="978" y="384" width="188" height="94" rx="8" fill="#fffaf0" stroke="#b9790f" stroke-width="1.5"/>
+<text x="1072.0" y="418.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">XRoar patches</text>
+<text x="1072.0" y="437.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">or Becker port + socat</text>
+<text x="1072.0" y="455.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">(Dragon 32, MC-10, Alice)</text>
+<rect x="1180" y="384" width="188" height="94" rx="8" fill="#fffaf0" stroke="#b9790f" stroke-width="1.5"/>
+<text x="1274.0" y="427.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">/data</text>
+<text x="1274.0" y="446.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">the GBOXDATA drive</text>
+<rect x="12" y="536" width="1376" height="104" rx="10" fill="#d6e6f7" stroke="none" stroke-width="0"/>
+<text x="24" y="583.0" font-size="15" font-weight="bold" fill="#1d2b1f" text-anchor="start">Linux kernel</text>
+<text x="24" y="603.0" font-size="13" font-weight="normal" fill="#1d2b1f" text-anchor="start">drivers</text>
+<rect x="170" y="548" width="188" height="80" rx="8" fill="#f3f9ff" stroke="#2f6da8" stroke-width="1.5"/>
+<text x="264.0" y="584.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Graphics (DRM)</text>
+<text x="264.0" y="603.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">Intel, AMD, NVIDIA...</text>
+<rect x="372" y="548" width="188" height="80" rx="8" fill="#f3f9ff" stroke="#2f6da8" stroke-width="1.5"/>
+<text x="466.0" y="584.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Input</text>
+<text x="466.0" y="603.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">USB and built-in</text>
+<rect x="574" y="548" width="390" height="80" rx="8" fill="#f3f9ff" stroke="#2f6da8" stroke-width="1.5"/>
+<text x="769.0" y="584.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Sound (ALSA)</text>
+<text x="769.0" y="603.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">analogue jack, HDMI/DisplayPort</text>
+<rect x="978" y="548" width="188" height="80" rx="8" fill="#f3f9ff" stroke="#2f6da8" stroke-width="1.5"/>
+<text x="1072.0" y="584.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Serial</text>
+<text x="1072.0" y="603.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">FTDI, PL2303, CP210x...</text>
+<rect x="1180" y="548" width="188" height="80" rx="8" fill="#f3f9ff" stroke="#2f6da8" stroke-width="1.5"/>
+<text x="1274.0" y="584.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Storage</text>
+<text x="1274.0" y="603.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">USB, SATA, NVMe</text>
+<rect x="12" y="686" width="1376" height="118" rx="10" fill="#e6e3ea" stroke="none" stroke-width="0"/>
+<text x="24" y="730.0" font-size="15" font-weight="bold" fill="#1d2b1f" text-anchor="start">The PC</text>
+<text x="24" y="750.0" font-size="13" font-weight="normal" fill="#1d2b1f" text-anchor="start">and what you</text>
+<text x="24" y="770.0" font-size="13" font-weight="normal" fill="#1d2b1f" text-anchor="start">plug into it</text>
+<rect x="170" y="698" width="188" height="94" rx="8" fill="#fbfaff" stroke="#6b5f80" stroke-width="1.5"/>
+<text x="264.0" y="741.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Monitor</text>
+<text x="264.0" y="760.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">or laptop screen</text>
+<rect x="372" y="698" width="188" height="94" rx="8" fill="#fbfaff" stroke="#6b5f80" stroke-width="1.5"/>
+<text x="466.0" y="741.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Keyboard</text>
+<text x="466.0" y="760.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">and USB gamepads</text>
+<rect x="574" y="698" width="188" height="94" rx="8" fill="#fbfaff" stroke="#6b5f80" stroke-width="1.5"/>
+<text x="668.0" y="732.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Speakers</text>
+<text x="668.0" y="751.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">headphones, or the</text>
+<text x="668.0" y="769.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">monitor&#x27;s sound</text>
+<rect x="776" y="698" width="188" height="94" rx="8" fill="#fbfaff" stroke="#6b5f80" stroke-width="1.5"/>
+<text x="870.0" y="732.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Sound jacks</text>
+<text x="870.0" y="751.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">line-in or mic, and</text>
+<text x="870.0" y="769.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">headphone output</text>
+<rect x="978" y="698" width="188" height="94" rx="8" fill="#fbfaff" stroke="#6b5f80" stroke-width="1.5"/>
+<text x="1072.0" y="732.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Serial port</text>
+<text x="1072.0" y="751.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">USB serial adapter,</text>
+<text x="1072.0" y="769.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">or built into the PC</text>
+<rect x="1180" y="698" width="188" height="94" rx="8" fill="#fbfaff" stroke="#6b5f80" stroke-width="1.5"/>
+<text x="1274.0" y="741.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">USB stick</text>
+<text x="1274.0" y="760.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">or internal disk</text>
+<line x1="264.0" y1="317" x2="264.0" y2="381" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)"/>
+<line x1="466.0" y1="381" x2="466.0" y2="317" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)"/>
+<line x1="668.0" y1="317" x2="668.0" y2="381" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)"/>
+<line x1="870.0" y1="317" x2="870.0" y2="381" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<line x1="1072.0" y1="317" x2="1072.0" y2="381" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<line x1="1274.0" y1="317" x2="1274.0" y2="381" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<line x1="264.0" y1="481" x2="264.0" y2="545" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)"/>
+<line x1="466.0" y1="545" x2="466.0" y2="481" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)"/>
+<line x1="668.0" y1="481" x2="668.0" y2="545" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)"/>
+<line x1="870.0" y1="481" x2="870.0" y2="545" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<line x1="1072.0" y1="481" x2="1072.0" y2="545" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<line x1="1274.0" y1="481" x2="1274.0" y2="545" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<line x1="264.0" y1="631" x2="264.0" y2="695" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)"/>
+<line x1="466.0" y1="695" x2="466.0" y2="631" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)"/>
+<line x1="668.0" y1="631" x2="668.0" y2="695" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)"/>
+<line x1="870.0" y1="631" x2="870.0" y2="695" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<line x1="1072.0" y1="631" x2="1072.0" y2="695" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<line x1="1274.0" y1="631" x2="1274.0" y2="695" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="24" y="893" font-size="15" font-weight="bold" fill="#1d2b1f" text-anchor="start">Real devices</text>
+<rect x="776" y="846" width="188" height="94" rx="8" fill="#ffffff" stroke="#444444" stroke-width="1.5"/>
+<text x="870.0" y="880.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Cassette recorder</text>
+<text x="870.0" y="899.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">a real one, or a WAV</text>
+<text x="870.0" y="917.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">played on another device</text>
+<line x1="870.0" y1="795" x2="870.0" y2="843" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="978" y="846" width="188" height="94" rx="8" fill="#ffffff" stroke="#444444" stroke-width="1.5"/>
+<text x="1072.0" y="880.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Serial device</text>
+<text x="1072.0" y="899.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">DriveWire server, printer,</text>
+<text x="1072.0" y="917.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">modem, terminal</text>
+<line x1="1072.0" y1="795" x2="1072.0" y2="843" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="1180" y="846" width="188" height="94" rx="8" fill="#ffffff" stroke="#444444" stroke-width="1.5"/>
+<text x="1274.0" y="880.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">Any other PC</text>
+<text x="1274.0" y="899.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">copy ROMs and disks,</text>
+<text x="1274.0" y="917.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">edit greenbox.env</text>
+<line x1="1274.0" y1="795" x2="1274.0" y2="843" stroke="#1d2b1f" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="700.0" y="980" font-size="13" font-weight="normal" fill="#4d5c50" text-anchor="middle">Arrows show which way the picture, keys, sound and data travel.</text>
+</svg>

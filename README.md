@@ -118,6 +118,10 @@ computer: see [QUICKSTART.txt](QUICKSTART.txt).
 * Reaches the emulator about 2 s after the kernel starts in QEMU, and 3.7 s
   on a ThinkPad T430
 
+How it's built, from the emulated computer down to the real devices:
+
+[![Diagram: the PC boots Linux and starts XRoar, whose screen, keys, sound, cassette port, serial port and disks each connect through software and Linux drivers to the PC's hardware](docs/images/architecture.svg)](docs/images/architecture.svg)
+
 New here? Read [QUICKSTART.txt](QUICKSTART.txt). The full write-up of the
 project (what was built, problems solved, decisions, test results) is in
 [docs/project-report.md](docs/project-report.md).
