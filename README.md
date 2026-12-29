@@ -16,6 +16,49 @@ The name comes from the green screen of the Motorola MC6847 video chip
 shared by the CoCo, Dragon, MC-10 and Alice, all built on Motorola's 6809
 reference design (the MC-10 and Alice use its 6803 cousin).
 
+## Contents
+
+- [Getting started](#getting-started)
+- [Files you need to add](#files-you-need-to-add)
+- [Overview](#overview)
+- [Why this exists](#why-this-exists)
+- [Status](#status)
+- [Features](#features)
+- [Tested hardware](#tested-hardware)
+- [Building](#building)
+- [Running in QEMU](#running-in-qemu)
+- [The GBOXDATA stick](#the-gboxdata-stick)
+- [Maintenance](#maintenance)
+- [Making the HDB-DOS files](#making-the-hdb-dos-files)
+- [What the build downloads ready-made](#what-the-build-downloads-ready-made)
+- [Licensing](#licensing)
+- [Source tree](#source-tree)
+
+## Getting started
+
+1. **Get the image.** Download `greenbox-usb.img` from the
+   [Releases page](https://github.com/qbancoffee/greenbox/releases), or
+   [build it yourself](#building).
+2. **Write it to a USB stick**, 1 GB or larger. This erases the stick. On
+   Windows or Mac, use balenaEtcher (or Rufus on Windows, in "DD Image mode").
+   On Linux, find the stick with `lsblk`, unmount it, then, with its name in
+   place of `sdX`:
+
+   ```sh
+   sudo dd if=greenbox-usb.img of=/dev/sdX bs=4M conv=fsync
+   ```
+
+3. **Copy your ROMs.** Plug the stick in again and copy
+   [your ROM files](#files-you-need-to-add) into the `roms` folder of the
+   `GBOXDATA` drive. Eject it properly.
+4. **Boot the PC from the stick.** Turn Secure Boot off in the BIOS/UEFI
+   settings, then pick the stick in the PC's boot menu (usually F12, F11, F8,
+   Esc or F9).
+5. **Choose the computer.** It starts as a CoCo 2. For another one, press
+   Ctrl+Alt+O to open the settings menu.
+
+More detail on each step: [QUICKSTART.txt](QUICKSTART.txt).
+
 ## Files you need to add
 
 GreenBox comes **without the computers' ROMs**: they are copyrighted. Nothing
