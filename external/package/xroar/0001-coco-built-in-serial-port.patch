@@ -1,0 +1,831 @@
+From: GreenBox
+Subject: Emulate the CoCo's built-in serial port
+
+New option -serial-port connects the CoCo's
+built-in (bit-banger) serial port, PIA1 PA1 and PB0, to a host serial
+device. Without -serial-port nothing changes.
+
+The software times every bit itself and never announces its speed, so it is
+measured, and the host port set to match.
+
+Nearly everything is in the new files src/serial_port.[ch]; the hooks in
+existing files are a few lines each. When updating XRoar, if a hunk no
+longer applies, these are what is needed:
+ - Makefile.am: compile serial_port.c (needs autoreconf)
+ - xroar.h, xroar.c: xroar.cfg.serial and the option
+ - coco.c, coco3.c: serial_port_new() once PIA1 is set up,
+   serial_port_update() when PIA1 port A is written, serial_port_read()
+   before port B is read, serial_port_free(),
+   and no ROM print hook while the port is in use
+
+--- a/src/Makefile.am	2026-11-14 05:04:24.000000000 -0500
++++ b/src/Makefile.am	2026-12-28 20:12:29.071690869 -0500
+@@ -21,6 +21,7 @@
+ 	auto_kbd.c auto_kbd.h \
+ 	ay891x.c ay891x.h \
+ 	becker.c becker.h \
++	serial_port.c serial_port.h \
+ 	blockdev.c blockdev.h \
+ 	breakpoint.c breakpoint.h \
+ 	cart.c cart.h \
+--- a/src/coco3.c	2026-11-08 09:12:51.000000000 -0500
++++ b/src/coco3.c	2026-12-28 20:12:29.072690902 -0500
+@@ -42,6 +42,7 @@
+ #include "ntsc.h"
+ #include "part.h"
+ #include "printer.h"
++#include "serial_port.h"
+ #include "ram.h"
+ #include "rombank.h"
+ #include "romlist.h"
+@@ -156,6 +157,7 @@
+ 	DELEGATE_T1(void, float) tape_update_audio;
+ 
+ 	struct printer_interface *printer_interface;
++	struct serial_port *serial_port;  // NULL if not in use
+ 
+ 	struct {
+ 		struct keyboard_interface *interface;
+@@ -345,7 +347,7 @@
+ #define pia1a_data_preread NULL
+ static void pia1a_data_postwrite(void *sptr);
+ static void pia1a_control_postwrite(void *sptr);
+-#define pia1b_data_preread NULL
++static void pia1b_data_preread(void *sptr);
+ static void pia1b_data_postwrite(void *sptr);
+ static void pia1b_control_postwrite(void *sptr);
+ 
+@@ -675,6 +677,7 @@
+ 
+ 	// Until I implement serial, this appear to pull low by default
+ 	mcc3->PIA1->b.in_sink &= ~(1<<0);
++	mcc3->serial_port = serial_port_new(mcc3->PIA1);
+ 
+ 	// Keyboard interface
+ 	mcc3->keyboard.interface = keyboard_interface_new();
+@@ -722,6 +725,7 @@
+ 	if (mcc3->printer_interface) {
+ 		printer_interface_free(mcc3->printer_interface);
+ 	}
++	serial_port_free(mcc3->serial_port);
+ 	rombank_free(mcc3->ROM0);
+ }
+ 
+@@ -1415,6 +1419,7 @@
+ 	struct coco3 *mcc3 = sptr;
+ 	sound_set_dac_level(mcc3->snd, (float)(PIA_VALUE_A(mcc3->PIA1) & 0xfc) / 252.);
+ 	tape_update_output(mcc3->tape_interface, mcc3->PIA1->a.out_sink & 0xfc);
++	serial_port_update(mcc3->serial_port);
+ }
+ 
+ static void pia1a_control_postwrite(void *sptr) {
+@@ -1422,6 +1427,11 @@
+ 	tape_set_motor(mcc3->tape_interface, PIA_VALUE_CA2(mcc3->PIA1));
+ }
+ 
++static void pia1b_data_preread(void *sptr) {
++	struct coco3 *mcc3 = sptr;
++	serial_port_read(mcc3->serial_port, mcc3->CPU->reg_pc);
++}
++
+ static void pia1b_data_postwrite(void *sptr) {
+ 	struct coco3 *mcc3 = sptr;
+ 	// Single-bit sound
+@@ -1479,7 +1489,7 @@
+ 	struct coco3 *mcc3 = sptr;
+ 	(void)RnW;
+ 	(void)A;
+-	if (!mcc3->printer_interface) {
++	if (!mcc3->printer_interface || mcc3->serial_port) {
+ 		return;
+ 	}
+ 	// Not ROM?
+--- a/src/dragon/coco.c	2026-10-03 16:08:40.000000000 -0400
++++ b/src/dragon/coco.c	2026-12-28 20:12:29.072690902 -0500
+@@ -29,6 +29,7 @@
+ #include "mc6847/mc6847.h"
+ #include "mc6883.h"
+ #include "printer.h"
++#include "serial_port.h"
+ #include "ram.h"
+ #include "rombank.h"
+ #include "romlist.h"
+@@ -67,6 +68,7 @@
+ static void pia0b_data_preread_coco64k(void *sptr);
+ static void pia1a_data_postwrite_coco(void *sptr);
+ static void pia1b_data_preread_coco64k(void *sptr);
++static void pia1b_data_preread_serial(void *sptr);
+ static void coco_print_byte(void *, bool RnW, uint32_t A);
+ 
+ static struct machine_bp_entry coco_print_breakpoint[] = {
+@@ -120,6 +122,10 @@
+ 		md->PIA1->b.data_preread = DELEGATE_AS0(void, pia1b_data_preread_coco64k, md);
+ 	}
+ 	md->PIA1->a.data_postwrite = DELEGATE_AS0(void, pia1a_data_postwrite_coco, md);
++	md->serial_port = serial_port_new(md->PIA1);
++	if (md->serial_port && RAM_ORG_A(mc->ram_org) <= 14) {
++		md->PIA1->b.data_preread = DELEGATE_AS0(void, pia1b_data_preread_serial, md);
++	}
+ }
+ 
+ static bool coco_finish(struct part *p) {
+@@ -227,10 +233,17 @@
+ 	struct dragon *md = sptr;
+ 	sound_set_dac_level(md->snd, (float)(PIA_VALUE_A(md->PIA1) & 0xfc) / 252.);
+ 	tape_update_output(md->tape_interface, md->PIA1->a.out_sink & 0xfc);
++	serial_port_update(md->serial_port);
++}
++
++static void pia1b_data_preread_serial(void *sptr) {
++	struct dragon *md = sptr;
++	serial_port_read(md->serial_port, md->CPU->reg_pc);
+ }
+ 
+ static void pia1b_data_preread_coco64k(void *sptr) {
+ 	struct dragon *md = sptr;
++	serial_port_read(md->serial_port, md->CPU->reg_pc);
+ 	// PIA0 PB6 is linked to PIA1 PB2 on 64K CoCos
+ 	if ((md->PIA0->b.out_source & md->PIA0->b.out_sink) & (1<<6)) {
+ 		md->PIA1->b.in_source |= (1<<2);
+@@ -247,7 +260,8 @@
+ 	struct dragon *md = sptr;
+ 	(void)RnW;
+ 	(void)A;
+-	if (!md->printer_interface) {
++	// With the serial port connected, the ROM really sends it.
++	if (!md->printer_interface || md->serial_port) {
+ 		return;
+ 	}
+ 	// Not ROM?
+--- a/src/dragon/dragon.c	2026-10-03 16:08:40.000000000 -0400
++++ b/src/dragon/dragon.c	2026-12-28 20:12:29.073690935 -0500
+@@ -45,6 +45,7 @@
+ #include "ntsc.h"
+ #include "part.h"
+ #include "printer.h"
++#include "serial_port.h"
+ #include "ram.h"
+ #include "rombank.h"
+ #include "romlist.h"
+@@ -650,6 +651,7 @@
+ 	if (md->printer_interface) {
+ 		printer_interface_free(md->printer_interface);
+ 	}
++	serial_port_free(md->serial_port);
+ 	rombank_free(md->ext_charset);
+ }
+ 
+--- a/src/dragon/dragon.h	2026-10-03 16:08:40.000000000 -0400
++++ b/src/dragon/dragon.h	2026-12-28 20:12:29.073690935 -0500
+@@ -30,6 +30,7 @@
+ struct cart;
+ struct gdb_interface;
+ struct printer_interface;
++struct serial_port;
+ struct ram;
+ struct rombank;
+ struct sound_interface;
+@@ -95,6 +96,7 @@
+ 	DELEGATE_T1(void, float) tape_update_audio;
+ 
+ 	struct printer_interface *printer_interface;
++	struct serial_port *serial_port;  // CoCo only; NULL if not in use
+ 
+ 	struct {
+ 		struct keyboard_interface *interface;
+--- a/src/serial_port.c	1969-12-31 19:00:00.000000000 -0500
++++ b/src/serial_port.c	2026-12-28 20:20:57.524570073 -0500
+@@ -0,0 +1,521 @@
++/* Built-in ("bit-banger") serial port, connected to a host serial port.
++ *
++ * This file is part of XRoar, a Dragon/Tandy CoCo emulator.
++ *
++ * XRoar is free software; you can redistribute it and/or modify it under the
++ * terms of the GNU General Public License as published by the Free Software
++ * Foundation, either version 3 of the License, or (at your option) any later
++ * version.
++ *
++ * See COPYING.GPL for redistribution conditions.
++ */
++
++#include "top-config.h"
++
++// for cfmakeraw, CRTSCTS
++#define _DEFAULT_SOURCE
++
++#include <errno.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++
++#ifndef WINDOWS32
++#include <fcntl.h>
++#include <sys/ioctl.h>
++#include <termios.h>
++#include <unistd.h>
++#endif
++
++#include "delegate.h"
++#include "xalloc.h"
++
++#include "events.h"
++#include "logging.h"
++#include "mc6821.h"
++#include "serial_port.h"
++#include "xroar.h"
++
++#define TXD (1<<1)  // PIA1 PA1
++#define RXD (1<<0)  // PIA1 PB0
++
++// How often to look for received data while the line is idle, and how often to
++// try to (re)open the device.
++#define POLL_TICKS EVENT_MS(1)
++#define REOPEN_TICKS EVENT_S(2)
++
++// How often to read CTS while waiting for a printer: asking a USB adapter is
++// slow.
++#define CTS_TICKS EVENT_MS(10)
++
++#define BUF_SIZE (256)
++
++// Standard rates, slowest first.  The host port is set to whichever one the
++// machine's software turns out to be using.
++static const int rates[] = { 300, 600, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200 };
++#define NRATES ((int)(sizeof(rates) / sizeof(rates[0])))
++#define RATE_DEFAULT (1)  // 600, as BASIC prints
++#define RATE_RX_MAX (6)  // 19200; see note_read()
++
++#define MAX_EDGES (512)
++
++// A character starting within this time of the last is at the same rate, unless
++// it can't be.
++#define BURST_TICKS EVENT_MS(250)
++
++// Least time from the end of a character sent to the start of an answer.
++#define TURNAROUND_TICKS EVENT_MS(2)
++
++struct serial_port {
++	struct MC6821 *pia;
++	const char *device;
++
++	int fd;
++	bool warned;
++	event_ticks last_open;
++	int host_rate;  // index of rate the host port is set to
++	int rate;  // index of rate in use by the machine
++	bool cts;
++	bool cts_valid;
++	event_ticks last_cts;
++
++	// From the machine: times of level changes not yet made sense of.  The
++	// first is always a falling edge.
++	bool tx_level;
++	event_ticks edge[MAX_EDGES];
++	int nedges;
++	bool burst;
++	event_ticks last_char;
++	struct event tx_event;
++	uint8_t tx_buf[BUF_SIZE];
++	uint8_t tx_rate[BUF_SIZE];
++	int tx_len;
++
++	// To the machine
++	bool rx_idle;  // nothing was waiting last time
++	int rx_bit;  // 0 = idle, 1-8 = next data bit, 9 = stop, 10 = done
++	uint8_t rx_byte;
++	event_ticks rx_start;
++	double rx_ticks;
++	struct event rx_event;
++	uint8_t rx_buf[BUF_SIZE];
++	int rx_ptr, rx_len;
++	bool rx_level;
++
++	// When the machine sampled the line since the last start bit
++	event_ticks sample[8];
++	int nsamples;
++	int sample_rate;  // rate suggested by previous character, or -1
++};
++
++static void do_tx(void *);
++static void do_rx(void *);
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++
++// Host side
++
++#ifndef WINDOWS32
++
++static const speed_t speeds[NRATES] = {
++	B300, B600, B1200, B2400, B4800, B9600, B19200, B38400, B57600, B115200
++};
++
++static void host_close(struct serial_port *sp) {
++	if (sp->fd >= 0)
++		close(sp->fd);
++	sp->fd = -1;
++	sp->rx_ptr = sp->rx_len = 0;
++	sp->tx_len = 0;
++}
++
++static void host_open(struct serial_port *sp) {
++	sp->last_open = event_current_tick;
++	if (strcmp(sp->device, "none") == 0)
++		return;
++	sp->fd = open(sp->device, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
++	struct termios t;
++	if (sp->fd < 0 || tcgetattr(sp->fd, &t) < 0) {
++		if (!sp->warned)
++			LOG_MOD_WARN("serial", "%s: %s\n", sp->device, strerror(errno));
++		sp->warned = 1;
++		host_close(sp);
++		return;
++	}
++	cfmakeraw(&t);
++	t.c_cflag &= ~(CSTOPB | PARENB | CRTSCTS);
++	t.c_cflag |= CS8 | CREAD | CLOCAL;
++	t.c_cc[VMIN] = 1;
++	t.c_cc[VTIME] = 0;
++	cfsetispeed(&t, speeds[sp->rate]);
++	cfsetospeed(&t, speeds[sp->rate]);
++	sp->host_rate = sp->rate;
++	if (tcsetattr(sp->fd, TCSANOW, &t) < 0)
++		LOG_MOD_WARN("serial", "%s: %s\n", sp->device, strerror(errno));
++	tcflush(sp->fd, TCIFLUSH);
++	sp->warned = 0;
++	LOG_MOD_PRINT("serial", "connected to %s\n", sp->device);
++}
++
++// The device is gone (e.g. USB adapter unplugged) if there's a real error.
++static bool host_failed(struct serial_port *sp, ssize_t r) {
++	if (r >= 0 || errno == EAGAIN || errno == EINTR)
++		return 0;
++	LOG_MOD_WARN("serial", "%s: %s\n", sp->device, strerror(errno));
++	sp->warned = 1;
++	host_close(sp);
++	return 1;
++}
++
++static bool host_cts(struct serial_port *sp) {
++	int lines;
++	if (sp->fd < 0)
++		return 0;
++	// Devices without control lines (e.g. a pseudo-terminal) can't say
++	// no: ready.
++	if (ioctl(sp->fd, TIOCMGET, &lines) < 0)
++		return errno == ENOTTY || errno == EINVAL;
++	return lines & TIOCM_CTS;
++}
++
++// Returns false if it has to wait for characters still being sent at the old
++// rate.
++static bool host_set_rate(struct serial_port *sp, int rate) {
++	int queued;
++	struct termios t;
++	if (rate == sp->host_rate)
++		return 1;
++	if (ioctl(sp->fd, TIOCOUTQ, &queued) == 0 && queued > 0)
++		return 0;
++	if (tcgetattr(sp->fd, &t) == 0) {
++		cfsetispeed(&t, speeds[rate]);
++		cfsetospeed(&t, speeds[rate]);
++		// Drain, for what's still in the hardware
++		(void)tcsetattr(sp->fd, TCSADRAIN, &t);
++	}
++	sp->host_rate = rate;
++	LOG_MOD_PRINT("serial", "%d baud\n", rates[rate]);
++	return 1;
++}
++
++static void host_poll(struct serial_port *sp) {
++	if (sp->fd < 0) {
++		if ((event_ticks)(event_current_tick - sp->last_open) < REOPEN_TICKS)
++			return;
++		host_open(sp);
++		if (sp->fd < 0)
++			return;
++	}
++	while (sp->tx_len > 0) {
++		if (!host_set_rate(sp, sp->tx_rate[0]))
++			break;
++		int n = 1;
++		while (n < sp->tx_len && sp->tx_rate[n] == sp->tx_rate[0])
++			++n;
++		ssize_t w = write(sp->fd, sp->tx_buf, n);
++		if (host_failed(sp, w))
++			return;
++		if (w <= 0)
++			break;
++		sp->tx_len -= w;
++		memmove(sp->tx_buf, sp->tx_buf + w, sp->tx_len);
++		memmove(sp->tx_rate, sp->tx_rate + w, sp->tx_len);
++	}
++	if (sp->tx_len == 0)
++		(void)host_set_rate(sp, sp->rate);
++	if (sp->rx_ptr == sp->rx_len) {
++		ssize_t r = read(sp->fd, sp->rx_buf, sizeof(sp->rx_buf));
++		if (host_failed(sp, r))
++			return;
++		sp->rx_ptr = 0;
++		sp->rx_len = r > 0 ? r : 0;
++	}
++}
++
++#else
++
++static void host_close(struct serial_port *sp) { sp->fd = -1; }
++
++static void host_open(struct serial_port *sp) {
++	LOG_MOD_WARN("serial", "%s: not supported on this platform\n", sp->device);
++}
++
++static bool host_cts(struct serial_port *sp) { (void)sp; return 0; }
++
++static void host_poll(struct serial_port *sp) { sp->tx_len = 0; }
++
++#endif
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++
++static double bit_ticks(int rate) {
++	return (double)EVENT_TICK_RATE / rates[rate];
++}
++
++static void set_rxd_pin(struct serial_port *sp, bool level) {
++	// Both source and sink, so the level is the same whatever else is
++	// (not) connected.
++	if (level) {
++		sp->pia->b.in_source |= RXD;
++		sp->pia->b.in_sink |= RXD;
++	} else {
++		sp->pia->b.in_source &= ~RXD;
++		sp->pia->b.in_sink &= ~RXD;
++	}
++}
++
++static void set_rxd(struct serial_port *sp, bool level) {
++	sp->rx_level = level;
++	set_rxd_pin(sp, level);
++}
++
++struct serial_port *serial_port_new(struct MC6821 *pia1) {
++	if (!xroar.cfg.serial.port || !*xroar.cfg.serial.port)
++		return NULL;
++	struct serial_port *sp = xmalloc(sizeof(*sp));
++	*sp = (struct serial_port){0};
++	sp->pia = pia1;
++	sp->device = xroar.cfg.serial.port;
++	sp->rate = RATE_DEFAULT;
++	sp->sample_rate = -1;
++	sp->fd = -1;
++	event_init(&sp->tx_event, MACHINE_EVENT_LIST, DELEGATE_AS0(void, do_tx, sp));
++	event_init(&sp->rx_event, MACHINE_EVENT_LIST, DELEGATE_AS0(void, do_rx, sp));
++	sp->tx_level = 1;
++	set_rxd(sp, 1);  // idle
++	host_open(sp);
++	event_queue_dt(&sp->rx_event, POLL_TICKS);
++	return sp;
++}
++
++void serial_port_free(struct serial_port *sp) {
++	if (!sp)
++		return;
++	event_dequeue(&sp->tx_event);
++	event_dequeue(&sp->rx_event);
++	if (sp->fd >= 0)
++		host_poll(sp);  // anything still to be sent
++	host_close(sp);
++	free(sp);
++}
++
++// Machine to host
++//
++// Nothing says what rate the machine is sending at, so it's worked out from the
++// lengths of the pulses: all of them must be whole numbers of bits.  The
++// slowest rate for which that's true is the right one, with few exceptions (see
++// tx_run()).
++
++// Number of bits between two edges, 0 if not a whole number.
++
++static int run_bits(struct serial_port *sp, int e, double t) {
++	double r = (event_ticks)(sp->edge[e] - sp->edge[e - 1]) / t;
++	int n = r + 0.5;
++	double d = r - n;
++	return (d > -0.3 && d < 0.3) ? n : 0;
++}
++
++static bool in_frame(struct serial_port *sp, int e, double t) {
++	return e < sp->nedges && (event_ticks)(sp->edge[e] - sp->edge[0]) < 9.5 * t;
++}
++
++static bool rate_fits(struct serial_port *sp, int rate) {
++	double t = bit_ticks(rate);
++	for (int e = 1; in_frame(sp, e, t); ++e) {
++		if (run_bits(sp, e, t) == 0)
++			return 0;
++	}
++	return 1;
++}
++
++static int find_rate(struct serial_port *sp, int from) {
++	for (int i = from; i < NRATES; ++i) {
++		if (rate_fits(sp, i))
++			return i;
++	}
++	return -1;
++}
++
++// Returns ten bits, start bit first (bit 0).
++
++static unsigned frame_bits(struct serial_port *sp, int rate) {
++	double t = bit_ticks(rate);
++	unsigned bits = 0;
++	int pos = 0;
++	bool level = 0;
++	for (int e = 1; in_frame(sp, e, t); ++e) {
++		for (int n = run_bits(sp, e, t); n > 0; --n, ++pos)
++			bits |= (unsigned)level << pos;
++		level = !level;
++	}
++	for (; pos < 10; ++pos)
++		bits |= (unsigned)level << pos;
++	return bits;
++}
++
++static void drop_edges(struct serial_port *sp, int n) {
++	if (n > sp->nedges)
++		n = sp->nedges;
++	sp->nedges -= n;
++	memmove(sp->edge, sp->edge + n, sp->nedges * sizeof(sp->edge[0]));
++}
++
++static void tx_run(struct serial_port *sp) {
++	event_dequeue(&sp->tx_event);
++	while (sp->nedges > 0) {
++		bool burst = sp->burst && (event_ticks)(sp->edge[0] - sp->last_char) < BURST_TICKS;
++		int rate = burst ? find_rate(sp, sp->rate) : -1;
++		if (rate < 0)
++			rate = find_rate(sp, 0);
++		if (rate < 0) {
++			// Not a character (e.g. sound software writing to the
++			// port).  Try from the next falling edge.
++			drop_edges(sp, 2);
++			continue;
++		}
++		event_ticks end = sp->edge[0] + (event_ticks)(9.5 * bit_ticks(rate)) + 1;
++		if (event_tick_delta(end, event_current_tick) > 0) {
++			// More to come, and it may yet show a faster rate.
++			event_queue_abs(&sp->tx_event, end);
++			return;
++		}
++		unsigned bits = frame_bits(sp, rate);
++		// Some characters, e.g. $F8, look like another at a slower rate,
++		// but only one with its top bits set.
++		if (!burst && (bits & 0x100) && rate < sp->rate && rate_fits(sp, sp->rate)) {
++			rate = sp->rate;
++			bits = frame_bits(sp, rate);
++		}
++		// A lone short pulse is more likely a glitch, e.g. at power-on,
++		// than $FF at a new rate.
++		bool glitch = !burst && rate != sp->rate && (bits & 0x3fe) == 0x3fe;
++		if (!(bits & 0x200) || glitch) {
++			// Or no stop bit
++			drop_edges(sp, 2);
++			continue;
++		}
++		if (sp->fd >= 0 && sp->tx_len < BUF_SIZE) {
++			sp->tx_rate[sp->tx_len] = rate;
++			sp->tx_buf[sp->tx_len++] = bits >> 1;
++		}
++		sp->rate = rate;
++		sp->burst = 1;
++		sp->last_char = sp->edge[0] + (event_ticks)(10 * bit_ticks(rate));
++		if (sp->fd >= 0)
++			host_poll(sp);
++		int n = 1;
++		while (in_frame(sp, n, bit_ticks(rate)))
++			++n;
++		drop_edges(sp, n);
++	}
++}
++
++void serial_port_update(struct serial_port *sp) {
++	if (!sp)
++		return;
++	bool level = PIA_VALUE_A(sp->pia) & TXD;
++	if (level == sp->tx_level)
++		return;
++	sp->tx_level = level;
++	if (sp->nedges == MAX_EDGES)
++		sp->nedges = 0;
++	if (sp->nedges == 0 && level)
++		return;
++	sp->edge[sp->nedges++] = event_current_tick;
++	tx_run(sp);
++}
++
++static void do_tx(void *sptr) {
++	tx_run(sptr);
++}
++
++// Host to machine
++
++// A program that only listens gives no pulses to measure, but after seeing a
++// start bit, it samples the line once per bit.  If it does so at another rate
++// for two characters in a row (which it will have misread), change to that.
++// Not above RATE_RX_MAX, as just waiting in a loop looks much the same.
++
++static void note_read(struct serial_port *sp) {
++	if (sp->nsamples == 0 && sp->rx_bit != 1)
++		return;
++	if (sp->nsamples >= 8)
++		return;
++	sp->sample[sp->nsamples++] = event_current_tick;
++	if (sp->nsamples < 8)
++		return;
++	// The first is of the start bit, and at no particular time.
++	double t = (event_ticks)(sp->sample[7] - sp->sample[1]) / 6.;
++	int found = -1;
++	for (int i = 0; i <= RATE_RX_MAX; ++i) {
++		double r = t / bit_ticks(i);
++		if (r > 0.94 && r < 1.06)
++			found = i;
++	}
++	for (int i = 2; i < 8; ++i) {
++		double r = (event_ticks)(sp->sample[i] - sp->sample[i - 1]) / t;
++		if (r < 0.85 || r > 1.15)
++			found = -1;
++	}
++	if (found >= 0 && found == sp->sample_rate && found != sp->rate) {
++		sp->rate = found;
++		sp->burst = 0;
++	}
++	sp->sample_rate = found;
++}
++
++void serial_port_read(struct serial_port *sp, uint16_t pc) {
++	if (!sp)
++		return;
++	// Following "LDB $FF22" in Colour BASIC's print routine:
++	//   $A2C3 (BASIC 1.2, 1.3 and CoCo 3), before each character
++	//   $A2F3 (1.0, 1.2, 1.3 and CoCo 3) or $A2ED (1.1), after each line
++	bool printing = (pc == 0xa2c6 || pc == 0xa2f6 || pc == 0xa2f0);
++	if (!printing) {
++		note_read(sp);
++		set_rxd_pin(sp, sp->rx_level);
++		return;
++	}
++	if (!sp->cts_valid || (event_ticks)(event_current_tick - sp->last_cts) >= CTS_TICKS) {
++		sp->cts = host_cts(sp);
++		sp->cts_valid = 1;
++		sp->last_cts = event_current_tick;
++	}
++	set_rxd_pin(sp, !sp->cts);
++}
++
++static void do_rx(void *sptr) {
++	struct serial_port *sp = sptr;
++	if (sp->rx_bit == 0 || sp->rx_bit == 10) {
++		sp->rx_bit = 0;
++		host_poll(sp);
++		if (sp->rx_ptr == sp->rx_len) {
++			sp->rx_idle = 1;
++			event_queue_dt(&sp->rx_event, POLL_TICKS);
++			return;
++		}
++		// The emulator pauses, but the other end doesn't, so its answer
++		// can seem to arrive in no time, before the software is ready
++		// for it.  Over a real cable there's always some delay.
++		event_ticks ready = sp->last_char + TURNAROUND_TICKS;
++		if (sp->rx_idle && sp->burst && event_tick_delta(ready, event_current_tick) > 0 && event_tick_delta(ready, event_current_tick) <= (int)EVENT_MS(50)) {
++			sp->rx_idle = 0;
++			event_queue_abs(&sp->rx_event, ready);
++			return;
++		}
++		sp->rx_idle = 0;
++		sp->rx_byte = sp->rx_buf[sp->rx_ptr++];
++		sp->rx_start = event_current_tick;
++		sp->rx_ticks = bit_ticks(sp->host_rate);
++		if (sp->nsamples >= 8 || (sp->nsamples > 0 && (event_ticks)(event_current_tick - sp->sample[sp->nsamples - 1]) > 2 * bit_ticks(0)))
++			sp->nsamples = 0;
++		set_rxd(sp, 0);
++	} else if (sp->rx_bit <= 8) {
++		set_rxd(sp, sp->rx_byte & 1);
++		sp->rx_byte >>= 1;
++	} else {
++		set_rxd(sp, 1);
++	}
++	sp->rx_bit++;
++	event_queue_abs(&sp->rx_event, sp->rx_start + (event_ticks)(sp->rx_bit * sp->rx_ticks + 0.5));
++}
+--- a/src/serial_port.h	1969-12-31 19:00:00.000000000 -0500
++++ b/src/serial_port.h	2026-12-28 20:14:06.089897477 -0500
+@@ -0,0 +1,52 @@
++/* Built-in ("bit-banger") serial port, connected to a host serial port.
++ *
++ * This file is part of XRoar, a Dragon/Tandy CoCo emulator.
++ *
++ * XRoar is free software; you can redistribute it and/or modify it under the
++ * terms of the GNU General Public License as published by the Free Software
++ * Foundation, either version 3 of the License, or (at your option) any later
++ * version.
++ *
++ * See COPYING.GPL for redistribution conditions.
++ */
++
++/* The Colour Computers have no serial chip: software times every bit itself,
++ * driving PIA1 PA1 (transmit) and sampling PIA1 PB0 (receive).  This turns the
++ * timed level changes into bytes for a host serial device, and bytes from it
++ * back into timed levels.  The rate is up to the software, as on the real
++ * machine: it's measured, and the host port set to match.  Always 8 bits, no parity, one stop bit; 7 bits plus
++ * parity passes through unchanged, as it is the same length.
++ *
++ * Configured by xroar.cfg.serial (-serial-port).
++ * Device "none" is a port with nothing plugged in: BASIC waits for a printer.
++ */
++
++#ifndef XROAR_SERIAL_PORT_H_
++#define XROAR_SERIAL_PORT_H_
++
++#include <stdint.h>
++
++struct MC6821;
++struct serial_port;
++
++// Returns NULL if no serial port is configured.  All other functions accept
++// NULL, and then do nothing.
++
++struct serial_port *serial_port_new(struct MC6821 *pia1);
++void serial_port_free(struct serial_port *);
++
++// Call whenever PIA1 port A may have changed.
++
++void serial_port_update(struct serial_port *);
++
++// Call before PIA1 port B is read, with the address of the next instruction.
++//
++// A printer's ready/busy signal is wired to the CoCo's receive line, 0 meaning
++// ready.  On a host serial port that signal arrives on CTS instead, separate
++// from received data.  So BASIC's ROM print routine sees CTS, and waits for as
++// long as no printer is ready (or none is connected), and everything else sees
++// the received data.
++
++void serial_port_read(struct serial_port *, uint16_t pc);
++
++#endif
+--- a/src/xroar.c	2026-11-14 02:47:29.000000000 -0500
++++ b/src/xroar.c	2026-12-28 20:14:06.090897510 -0500
+@@ -50,6 +50,7 @@
+ #include "ao.h"
+ #include "auto_kbd.h"
+ #include "becker.h"
++#include "serial_port.h"
+ #include "cart.h"
+ #include "dkbd.h"
+ #include "events.h"
+@@ -2992,6 +2993,9 @@
+ 	{ XC_SET_STRING_NE("lp-file", &private_cfg.printer.file) },
+ 	{ XC_SET_STRING("lp-pipe", &private_cfg.printer.pipe) },
+ 
++	/* Built-in serial port: */
++	{ XC_SET_STRING("serial-port", &xroar.cfg.serial.port) },
++
+ 	/* Emulator actions: */
+ 	{ XC_SET_BOOL("ratelimit", &private_cfg.debug.ratelimit) },
+ 	{ XC_SET_STRING_LIST("type", &private_cfg.kbd.type_list) },
+@@ -3158,6 +3162,11 @@
+ "  -joy-virtual NAME     specify the 'virtual' joystick to cycle [kjoy0]\n"
+ "\n"
+ 
++" Serial port (CoCo):\n"
++"  -serial-port DEVICE   connect built-in serial port to host serial DEVICE\n"
++"                        ('none': nothing plugged in)\n"
++"\n"
++
+ " Printers:\n"
+ "  -lp-file FILE         append Dragon printer output to FILE\n"
+ #ifdef HAVE_POPEN
+@@ -3441,6 +3450,10 @@
+ 	xroar_cfg_print_string(f, all, "lp-pipe", private_cfg.printer.pipe, NULL);
+ 	fputs("\n", f);
+ 
++	fputs("# Built-in serial port\n", f);
++	xroar_cfg_print_string(f, all, "serial-port", xroar.cfg.serial.port, NULL);
++	fputs("\n", f);
++
+ 	fputs("# Debugging\n", f);
+ 	xroar_cfg_print_bool(f, all, "gdb", xroar.cfg.debug.gdb, 0);
+ 	xroar_cfg_print_string(f, all, "gdb-ip", xroar.cfg.debug.gdb_ip, GDB_IP_DEFAULT);
+--- a/src/xroar.h	2026-11-12 16:11:02.000000000 -0500
++++ b/src/xroar.h	2026-12-28 20:14:06.089897477 -0500
+@@ -119,6 +119,11 @@
+ 		int ao_rate;
+ 	} tape;
+ 
++	// Built-in serial port
++	struct {
++		char *port;
++	} serial;
++
+ 	// Disks
+ 	struct {
+ 		bool write_back;

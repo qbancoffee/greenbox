@@ -1,0 +1,271 @@
+#!/bin/sh
+# greenbox-install: put the GreenBox on a disk, so the PC boots it without
+# the USB stick. The settings menu (greenbox-menu) drives this; it can also be
+# run from the maintenance shell.
+#
+#   greenbox-install list
+#       Disks that can be installed to, one per line:
+#       DEV|SIZE_MB|DESCRIPTION|CONTENTS|COCO   (COCO=1: already has CoCo)
+#       The disk the system is running from is never listed.
+#   greenbox-install install DEV [--copy-data]
+#       ERASE the whole disk DEV (e.g. sda, nvme0n1) and install. With
+#       --copy-data, the ROMs, disks and greenbox.env from /data come along.
+#   greenbox-install update DEV [--copy-roms]
+#       Replace only the system files on a disk that already has CoCo;
+#       ROMs, disks and settings are kept. With --copy-roms, ROMs in
+#       /data/roms that the disk doesn't have yet are added (none are
+#       replaced); prints "copied N ROMs".
+#
+# Layout (the same as the USB stick): MBR with GRUB's boot code, GRUB's BIOS
+# core image in the gap after it, and one FAT32 partition (label GBOXDATA,
+# MBR type 0xEF so UEFI firmware treats it as an EFI system partition) from
+# 1 MiB to the end of the disk. UEFI boots \EFI\BOOT\BOOTX64.EFI from it.
+
+set -e
+SHARE=/usr/share/greenbox
+SRC=/media/boot        # the medium we booted from
+MNT=/run/greenbox-target
+LABEL=GBOXDATA
+
+die() { echo "greenbox-install: $*" >&2; exit 1; }
+log() { echo ">> $*"; }
+
+# The disk holding the boot medium (sdb for /dev/sdb1, sr0 for /dev/sr0).
+boot_disk() {
+	dev=$(awk '$2 == "/media/boot" { print $1 }' /proc/mounts)
+	[ -n "$dev" ] || return 0
+	d=${dev#/dev/}
+	if [ -e "/sys/class/block/$d/partition" ]; then
+		basename "$(dirname "$(readlink -f "/sys/class/block/$d")")"
+	else
+		echo "$d"
+	fi
+}
+
+# /dev name of partition N of disk D (sda1, nvme0n1p1, mmcblk0p1).
+part() {
+	case "$1" in
+	*[0-9]) echo "/dev/${1}p$2" ;;
+	*) echo "/dev/$1$2" ;;
+	esac
+}
+
+# Does disk D already have a CoCo installation? (prints the partition)
+greenbox_part() {
+	for p in /sys/block/$1/$1*; do
+		[ -e "$p/partition" ] || continue
+		pd=/dev/${p##*/}
+		blkid "$pd" 2>/dev/null | grep -q -e "LABEL=\"$LABEL\"" -e 'LABEL="COCODATA"' || continue
+		mkdir -p /run/greenbox-probe
+		if mount -t vfat -o ro "$pd" /run/greenbox-probe 2>/dev/null; then
+			ok=; [ -f /run/greenbox-probe/boot/greenbox ] && ok=1
+			[ -f /run/greenbox-probe/boot/coco-appliance ] && ok=1   # before the rename
+			umount /run/greenbox-probe
+			[ -n "$ok" ] && { echo "$pd"; return 0; }
+		fi
+	done
+	return 1
+}
+
+cmd_list() {
+	bd=$(boot_disk)
+	for s in /sys/block/*; do
+		d=${s##*/}
+		case "$d" in loop*|ram*|zram*|sr*|fd*|md*|dm-*|mmcblk*boot*|mmcblk*rpmb) continue ;; esac
+		[ "$d" = "$bd" ] && continue
+		size=$(cat "$s/size")
+		mb=$((size / 2048))
+		[ $mb -ge 512 ] || continue
+		model=$(cat "$s/device/model" 2>/dev/null | sed 's/ *$//')
+		vendor=$(cat "$s/device/vendor" 2>/dev/null | sed 's/ *$//')
+		desc=$(echo "$vendor $model" | sed 's/^ *//')
+		[ -n "$desc" ] || desc=$d
+		case "$(readlink -f "$s")" in *usb*) desc="$desc (USB)" ;; esac
+		contents=
+		for p in "$s"/"$d"*; do
+			[ -e "$p/partition" ] || continue
+			info=$(blkid "/dev/${p##*/}" 2>/dev/null)
+			t=$(echo "$info" | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p')
+			l=$(echo "$info" | sed -n 's/.*LABEL="\([^"]*\)".*/\1/p')
+			[ -n "$t$l" ] || t=unknown
+			contents="$contents${contents:+, }$t${l:+ \"$l\"}"
+		done
+		[ -n "$contents" ] || contents="no partitions"
+		coco=0; greenbox_part "$d" >/dev/null && coco=1
+		echo "$d|$mb|$desc|$contents|$coco"
+	done
+}
+
+check_target() {
+	d=$1
+	[ -n "$d" ] && [ -b "/dev/$d" ] && [ -d "/sys/block/$d" ] || die "no such disk: $d"
+	[ "$d" != "$(boot_disk)" ] || die "$d is the disk the system is running from"
+	grep -q "^/dev/$d" /proc/mounts && die "a partition of $d is in use (mounted)"
+	[ "$(cat /sys/block/$d/queue/logical_block_size)" = 512 ] ||
+		die "$d has 4096-byte sectors, which this installer does not support yet"
+	for f in "$SRC/boot/bzImage" "$SRC/boot/initrd.img" "$SRC/boot/rootfs.sqfs" \
+		"$SHARE/boot/boot.img" "$SHARE/boot/core.img" "$SHARE/boot/BOOTX64.EFI"; do
+		[ -f "$f" ] || die "missing $f"
+	done
+}
+
+# Write GRUB's boot code (first 440 bytes of the MBR) and its BIOS core
+# image (sectors 1..) without touching the partition table.
+write_grub() {
+	dd if="$SHARE/boot/boot.img" of="/dev/$1" bs=440 count=1 conv=notrunc 2>/dev/null
+	dd if="$SHARE/boot/core.img" of="/dev/$1" bs=512 seek=1 conv=notrunc 2>/dev/null
+}
+
+# 32-bit little-endian value as printf octal escapes.
+le32() {
+	v=$1
+	for i in 1 2 3 4; do
+		printf '\\%03o' $((v & 255))
+		v=$((v >> 8))
+	done
+}
+
+# Copy the system files onto the mounted target ($MNT). New files are
+# written under temporary names first, so an interrupted update leaves the
+# old system bootable.
+copy_system() {
+	mkdir -p "$MNT/boot/grub" "$MNT/EFI/BOOT"
+	for f in bzImage initrd.img rootfs.sqfs; do
+		cp "$SRC/boot/$f" "$MNT/boot/$f.new"
+	done
+	cp "$SHARE/boot/BOOTX64.EFI" "$MNT/EFI/BOOT/BOOTX64.EFI.new"
+	cp "$SHARE/boot/grub.cfg" "$MNT/boot/grub/grub.cfg.new"
+	sync
+	for f in bzImage initrd.img rootfs.sqfs; do
+		mv "$MNT/boot/$f.new" "$MNT/boot/$f"
+	done
+	mv "$MNT/EFI/BOOT/BOOTX64.EFI.new" "$MNT/EFI/BOOT/BOOTX64.EFI"
+	mv "$MNT/boot/grub/grub.cfg.new" "$MNT/boot/grub/grub.cfg"
+	cp "$SRC/boot/greenbox" "$MNT/boot/greenbox" 2>/dev/null ||
+		cat /etc/greenbox-release > "$MNT/boot/greenbox"
+	# An install from before the rename to GreenBox: its GRUB boot code (in
+	# the MBR) still looks for the old marker file, so keep that file current.
+	[ -f "$MNT/boot/coco-appliance" ] && cp "$MNT/boot/greenbox" "$MNT/boot/coco-appliance"
+	sync
+}
+
+# UEFI: add a boot entry for the disk and put it first in the boot order.
+# Firmware also finds \EFI\BOOT\BOOTX64.EFI by itself, so a failure here is
+# only reported.
+efi_entry() {
+	[ -d /sys/firmware/efi ] || return 0
+	modprobe efivarfs 2>/dev/null || true
+	mountpoint -q /sys/firmware/efi/efivars ||
+		mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
+	command -v efibootmgr >/dev/null || return 0
+	for n in $(efibootmgr 2>/dev/null | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} GreenBox.*/\1/p'); do
+		efibootmgr -q -b "$n" -B 2>/dev/null || true
+	done
+	if efibootmgr -q -c -d "/dev/$1" -p 1 -L "GreenBox" -l '\EFI\BOOT\BOOTX64.EFI' 2>/dev/null; then
+		log "UEFI boot entry 'GreenBox' added"
+	else
+		log "could not add a UEFI boot entry (the firmware should still find the disk)"
+	fi
+}
+
+cmd_install() {
+	d=$1; copy=$2
+	check_target "$d"
+	sectors=$(cat /sys/block/$d/size)
+	start=2048
+	# MBR limit: 2 TiB. Keep the end on a 1 MiB boundary.
+	max=$((0xFFFFFFFF))
+	end=$sectors; [ $end -gt $max ] && end=$max
+	count=$(( (end - start) / 2048 * 2048 ))
+
+	log "erasing /dev/$d"
+	# Old partition tables, including the backup GPT at the end of the disk.
+	dd if=/dev/zero of="/dev/$d" bs=1M count=2 conv=notrunc 2>/dev/null
+	dd if=/dev/zero of="/dev/$d" bs=512 seek=$((sectors - 2048)) count=2048 conv=notrunc 2>/dev/null
+
+	log "writing boot loader and partition table"
+	write_grub "$d"
+	# Disk signature (random) + 2 reserved bytes.
+	dd if=/dev/urandom of="/dev/$d" bs=1 seek=440 count=4 conv=notrunc 2>/dev/null
+	# Partition 1: active, CHS start 0/32/33 (= LBA 2048), type 0xEF, CHS end
+	# "beyond 8 GB", LBA start, sector count. Then the 0x55AA signature.
+	printf "\\200\\040\\041\\000\\357\\376\\377\\377$(le32 $start)$(le32 $count)" |
+		dd of="/dev/$d" bs=1 seek=446 conv=notrunc 2>/dev/null
+	dd if=/dev/zero of="/dev/$d" bs=1 seek=462 count=48 conv=notrunc 2>/dev/null
+	printf '\125\252' | dd of="/dev/$d" bs=1 seek=510 conv=notrunc 2>/dev/null
+	sync
+	blockdev --rereadpt "/dev/$d"
+	p=$(part "$d" 1)
+	n=0; while [ ! -b "$p" ] && [ $n -lt 50 ]; do usleep 100000; n=$((n + 1)); done
+	[ -b "$p" ] || die "partition $p did not appear"
+
+	log "formatting $p (FAT32, label $LABEL)"
+	# (mkfs.fat complains that it has no iconv codepage tables; harmless.)
+	mkfs.fat -F 32 -n "$LABEL" "$p" 2>&1 >/dev/null | grep -v -i -e codepage -e "conversion table" >&2 || true
+	blkid "$p" | grep -q "LABEL=\"$LABEL\"" || die "formatting $p failed"
+
+	mkdir -p "$MNT"
+	mount -t vfat -o flush "$p" "$MNT"
+	log "copying the system"
+	copy_system
+	mkdir -p "$MNT/roms" "$MNT/disks"
+	cp "$SHARE/README.TXT" "$MNT/README.TXT"
+	cp "$SHARE/roms-README.TXT" "$MNT/roms/README.TXT"
+	if [ "$copy" = --copy-data ] && mountpoint -q /data; then
+		log "copying ROMs, disks, profiles and settings"
+		for dir in roms disks profiles sources; do
+			[ -d "/data/$dir" ] || continue
+			mkdir -p "$MNT/$dir"
+			for f in "/data/$dir"/*; do
+				[ -e "$f" ] && cp -r "$f" "$MNT/$dir/"
+			done
+		done
+		[ -f /data/greenbox.env ] && cp /data/greenbox.env "$MNT/greenbox.env"
+	fi
+	[ -f "$MNT/greenbox.env" ] || cp "$SHARE/greenbox.env" "$MNT/greenbox.env"
+	sync
+	umount "$MNT"
+	efi_entry "$d"
+	sync
+	log "done"
+}
+
+cmd_update() {
+	d=$1; opt=$2
+	check_target "$d"
+	p=$(greenbox_part "$d") || die "$d has no CoCo installation to update"
+	mkdir -p "$MNT"
+	mount -t vfat -o flush "$p" "$MNT"
+	log "updating the system files on $p"
+	copy_system
+	if [ "$opt" = --copy-roms ] && [ -d /data/roms ]; then
+		mkdir -p "$MNT/roms"
+		n=0
+		for f in /data/roms/*; do
+			[ -f "$f" ] || continue
+			b=$(basename "$f")
+			case "$b" in README.TXT) continue ;; esac
+			# FAT is case-insensitive: "Bas13.rom" exists if bas13.rom does.
+			[ -e "$MNT/roms/$b" ] && continue
+			cp "$f" "$MNT/roms/$b.part" && mv "$MNT/roms/$b.part" "$MNT/roms/$b" &&
+				{ log "added ROM $b"; n=$((n + 1)); }
+		done
+		log "copied $n ROMs"
+	fi
+	sync
+	umount "$MNT"
+	# Refresh GRUB too, only if the disk has the installer's layout.
+	if [ "$(cat /sys/class/block/${p#/dev/}/start)" = 2048 ]; then
+		write_grub "$d"
+	fi
+	efi_entry "$d"
+	sync
+	log "done"
+}
+
+case "$1" in
+list) cmd_list ;;
+install) cmd_install "$2" "$3" ;;
+update) cmd_update "$2" "$3" ;;
+*) echo "usage: greenbox-install list | install DEV [--copy-data] | update DEV [--copy-roms]" >&2; exit 2 ;;
+esac

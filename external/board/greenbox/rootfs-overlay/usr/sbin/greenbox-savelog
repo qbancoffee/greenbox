@@ -1,0 +1,50 @@
+#!/bin/sh
+# greenbox-savelog: save the diagnostic report on any plugged-in USB drive,
+# whatever its label (e.g. when running from a CD). The settings menu drives
+# this.
+#
+#   greenbox-savelog media
+#       Drives it can be saved to, one per line: DEV|FS|LABEL|SIZE_MB
+#       (USB or other removable drives, FAT or exFAT, not already in use)
+#   greenbox-savelog save DEV
+#       Write greenbox-log.txt to the top folder of DEV, then unmount it.
+#
+# The drive is mounted only while the finished report is copied.
+
+MNT=/run/greenbox-savelog
+REPORT=/run/greenbox-log.txt
+
+# USB, or a removable disk (card reader). Never a PC's internal disk.
+is_removable() {
+	path=$(readlink -f "/sys/class/block/$1") || return 1
+	case "$path" in */usb[0-9]*) return 0 ;; esac
+	[ -e "$path/partition" ] && path=${path%/*}
+	[ "$(cat "$path/removable" 2>/dev/null)" = 1 ]
+}
+
+cmd_media() {
+	/usr/sbin/greenbox-import media | while IFS='|' read -r dev fs label mb; do
+		case "$fs" in vfat|exfat) ;; *) continue ;; esac
+		[ "$label" = GBOXEFI ] && continue    # boot partition of a GreenBox ISO
+		is_removable "$dev" && echo "$dev|$fs|$label|$mb"
+	done
+}
+
+cmd_save() {
+	line=$(cmd_media | grep "^$1|") || { echo "/dev/$1 is no longer there" >&2; exit 1; }
+	fs=$(echo "$line" | cut -d'|' -f2)
+	/usr/sbin/greenbox-diag > $REPORT 2>&1
+	mkdir -p $MNT
+	mount -t "$fs" -o rw,noatime "/dev/$1" $MNT || exit 1
+	cp $REPORT $MNT/greenbox-log.txt && sync && cmp -s $REPORT $MNT/greenbox-log.txt
+	rc=$?
+	umount $MNT || rc=1
+	[ $rc -eq 0 ] || echo "the drive may be full or write-protected" >&2
+	exit $rc
+}
+
+case "$1" in
+media) cmd_media ;;
+save) cmd_save "$2" ;;
+*) echo "usage: greenbox-savelog media | save DEV" >&2; exit 2 ;;
+esac

@@ -1,0 +1,62 @@
+#!/bin/sh
+# Sound cards come up from the kernel muted at 0% volume, and there is no
+# saved mixer state on this appliance. For every card:
+#  - the output stages (Speaker, Headphone, PCM, Front, ...) are unmuted at
+#    full level (0 dB), so their attenuations do not add up;
+#  - GREENBOX_VOLUME (0-100, default 80) sets Master, on ALSA's loudness-mapped
+#    scale (amixer -M), so the number matches what you hear. A card with no
+#    Master control gets the volume on its output stages instead.
+# Mic/line-in/beep are left alone so the speakers do not pick up feedback.
+VOL=${GREENBOX_VOLUME:-80}
+
+# Which output the emulator plays on (GREENBOX_SOUND): ALSA's default device.
+/usr/sbin/greenbox-sound-out apply "${GREENBOX_SOUND:-auto}" > /run/greenbox-sound.out 2>&1
+for c in /proc/asound/card[0-9]*; do
+	[ -d "$c" ] || continue
+	n=${c##*card}
+	ctls=$(amixer -c "$n" scontrols 2>/dev/null |
+		sed -n "s/^Simple mixer control '\(.*\)',\([0-9]*\)$/\1,\2/p")
+	has_master=; echo "$ctls" | grep -q '^Master,' && has_master=1
+	echo "$ctls" | while IFS= read -r ctl; do
+		case "${ctl%,*}" in
+		Master)
+			amixer -q -M -c "$n" sset "$ctl" playback "$VOL%" unmute 2>/dev/null ||
+				amixer -q -c "$n" sset "$ctl" playback unmute 2>/dev/null
+			;;
+		PCM|Speaker|Headphone|Front|Surround|Center|LFE|Side|"Line Out"|"Bass Speaker"|IEC958*)
+			if [ -n "$has_master" ]; then level=100; else level=$VOL; fi
+			amixer -q -M -c "$n" sset "$ctl" playback "$level%" unmute 2>/dev/null ||
+				amixer -q -c "$n" sset "$ctl" playback unmute 2>/dev/null
+			;;
+		esac
+	done
+done
+
+# Cassette input (GREENBOX_TAPE=on): recording comes up muted. Turn capture on
+# at GREENBOX_TAPE_LEVEL on the cassette card (or every card), with the mic
+# boost low: a cassette player's output is much louder than a microphone.
+if [ "${GREENBOX_TAPE:-off}" = on ]; then
+	LEVEL=${GREENBOX_TAPE_LEVEL:-50}
+	for c in /proc/asound/card[0-9]*; do
+		[ -d "$c" ] || continue
+		n=${c##*card}
+		if [ -n "$GREENBOX_TAPE_CARD" ] && [ "$GREENBOX_TAPE_CARD" != "$n" ] &&
+		   [ "$GREENBOX_TAPE_CARD" != "$(cat "$c/id" 2>/dev/null)" ]; then
+			continue
+		fi
+		amixer -c "$n" scontrols 2>/dev/null |
+			sed -n "s/^Simple mixer control '\(.*\)',\([0-9]*\)$/\1,\2/p" |
+		while IFS= read -r ctl; do
+			case "${ctl%,*}" in
+			Capture|Mic|"Line"|"Line In"|"Rear Mic"|"Front Mic"|"Internal Mic")
+				amixer -q -M -c "$n" sset "$ctl" capture "$LEVEL%" cap 2>/dev/null ||
+					amixer -q -c "$n" sset "$ctl" cap 2>/dev/null
+				;;
+			*Boost*)
+				amixer -q -c "$n" sset "$ctl" 0 2>/dev/null
+				;;
+			esac
+		done
+	done
+fi
+exit 0

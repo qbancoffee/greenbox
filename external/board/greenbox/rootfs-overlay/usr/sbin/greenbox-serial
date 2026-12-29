@@ -1,0 +1,162 @@
+#!/bin/sh
+# The PC's serial port (a USB adapter or a built-in port).
+#
+#   direct  The emulator opens the port itself, as the CoCo's or Dragon's own
+#           serial port (XRoar patches 0001 and 0002), and sets its speed
+#           to whatever the program running there uses. Also DriveWire: HDB-DOS works the same port. This
+#           only finds the port and frees it.
+#   becker  For computers whose own serial port the emulator doesn't have
+#           (Dragon 32, MC-10, Alice): XRoar's "Becker port", a two-way byte
+#           channel over TCP that programs reach through two cartridge
+#           addresses, bridged by socat. BASIC printing goes there too.
+#
+#   XRoar --TCP 127.0.0.1:65504--> socat --> /dev/ttyUSB0 ~~cable~~> other end
+#
+# Usage:
+#   greenbox-serial direct DEVICE|auto
+#   greenbox-serial becker DEVICE|auto BAUD
+#       Prepare the port, and print the XRoar options to use it. With becker,
+#       prints nothing if the port is not found; direct connects later.
+#   greenbox-serial stop     stop using the port
+#   greenbox-serial list     the serial ports present: DEVICE|DESCRIPTION
+#   greenbox-serial print    copy stdin to the port (XRoar's printer pipe)
+
+PORT=65504
+LOG=/run/greenbox-serial.log
+STATE=/run/greenbox-serial.state	# "MODE DEVICE BAUD" of the running bridge
+PIDFILE=/run/greenbox-serial.pid
+TTYFILE=/run/greenbox-serial.tty	# port in use (see greenbox-getty)
+
+list_ports() {
+	for d in /dev/ttyUSB* /dev/ttyACM*; do
+		[ -c "$d" ] || continue
+		# The USB device's name is a few levels above the port.
+		s=$(readlink -f "/sys/class/tty/${d##*/}/device")
+		name=
+		while [ -n "$s" ] && [ "$s" != /sys ]; do
+			[ -r "$s/product" ] && { name=$(cat "$s/product"); break; }
+			s=${s%/*}
+		done
+		echo "$d|${name:-USB serial adapter}"
+	done
+	# The kernel always creates ttyS0-3; type 0 means no such hardware.
+	for d in /dev/ttyS*; do
+		[ -c "$d" ] || continue
+		[ "$(cat "/sys/class/tty/${d##*/}/type" 2>/dev/null || echo 0)" != 0 ] &&
+			echo "$d|Built-in serial port"
+	done
+	return 0
+}
+
+stop_bridge() {
+	# socat runs in its own process group, with a child per connection.
+	if [ -s $PIDFILE ]; then
+		pid=$(cat $PIDFILE)
+		if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = socat ] ||
+		   [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = socat1 ]; then
+			kill -- "-$pid" 2>/dev/null
+			n=0
+			while [ -d "/proc/$pid" ] && [ $n -lt 20 ]; do usleep 50000; n=$((n + 1)); done
+		fi
+	fi
+	rm -f $PIDFILE $STATE $TTYFILE
+}
+
+find_dev() {
+	if [ "$DEV" = auto ]; then
+		for d in /dev/ttyUSB* /dev/ttyACM*; do
+			[ -c "$d" ] && { echo "$d"; return 0; }
+		done
+		return 1
+	fi
+	[ -c "$DEV" ] && echo "$DEV"
+}
+
+# Raw 8N1, no flow control, ignoring the modem lines.
+tty_opts() {
+	echo "rawer,b$1,cs8,cstopb=0,parenb=0,crtscts=0,clocal=1"
+}
+
+case "$1" in
+list) list_ports; exit 0 ;;
+stop) stop_bridge; rm -f $LOG; exit 0 ;;
+print)
+	unset LD_PRELOAD
+	read -r MODE TTY BAUD < $STATE 2>/dev/null
+	[ -c "$TTY" ] || TTY=
+	# In the background, so that closing the emulator does not wait for a
+	# slow printer to catch up. If the port goes away, the rest is thrown
+	# away: a broken pipe would stop the emulator.
+	exec 3<&0
+	setsid sh -c '[ -n "$1" ] && socat -u STDIN "$1,$2" <&3; cat <&3 >/dev/null' \
+		_ "$TTY" "$(tty_opts "$BAUD")" 3<&3 </dev/null >/dev/null 2>>$LOG &
+	exit 0
+	;;
+direct|becker) MODE=$1 ;;
+*) echo "usage: greenbox-serial direct DEVICE|auto | becker DEVICE|auto BAUD | stop | list | print" >&2; exit 1 ;;
+esac
+DEV=${2:-auto}
+BAUD=${3:-9600}
+
+# USB serial adapters enumerate at about the same time as the USB stick:
+# give a late one up to 5 s, but only once per boot. Later emulator starts
+# (after the menu, a reset or a crash) look once and go on, so a PC with
+# no adapter plugged in is not delayed every time.
+tries=0
+max=50
+[ -e /run/greenbox-serial.waited ] && max=0
+while ! TTY=$(find_dev) && [ $tries -lt $max ]; do
+	usleep 100000; tries=$((tries + 1))
+done
+: > /run/greenbox-serial.waited
+if [ -z "$TTY" ]; then
+	stop_bridge
+	if [ $MODE = direct ]; then
+		# Not plugged in (yet): the emulator connects when it appears.
+		[ "$DEV" = auto ] && DEV=/dev/ttyUSB0
+		echo "direct: $DEV not plugged in" > $LOG
+		echo "-serial-port $DEV"
+		exit 0
+	fi
+	echo "$MODE: serial port not found ($DEV)" > $LOG
+	exit 0
+fi
+
+# The first built-in PC port carries a login prompt (greenbox-getty), which
+# waits while the port is in use here: end the one running.
+claim_port() {
+	echo "$TTY" > $TTYFILE
+	[ "$TTY" = /dev/ttyS0 ] && fuser -k /dev/ttyS0 >/dev/null 2>&1
+	return 0
+}
+
+if [ $MODE = direct ]; then
+	stop_bridge
+	claim_port
+	echo "direct: $TTY" > $LOG
+	echo "-serial-port $TTY"
+	exit 0
+fi
+
+# The emulator connects to localhost.
+ip link set lo up 2>/dev/null
+
+if [ "$(cat $STATE 2>/dev/null)" != "$MODE $TTY $BAUD" ] || ! [ -d "/proc/$(cat $PIDFILE 2>/dev/null || echo none)" ]; then
+	stop_bridge
+	claim_port
+	echo "$MODE: $TTY at $BAUD baud, Becker port 127.0.0.1:$PORT" > $LOG
+	# fork: XRoar reconnects each time it restarts. The serial port is
+	# opened per connection.
+	# setsid: survive greenbox-session exiting (see greenbox-session).
+	setsid socat -d "TCP-LISTEN:$PORT,bind=127.0.0.1,reuseaddr,fork" \
+		"$TTY,$(tty_opts "$BAUD")" </dev/null >>$LOG 2>&1 &
+	echo $! > $PIDFILE
+	echo "$MODE $TTY $BAUD" > $STATE
+	# Wait for the listener, so XRoar does not connect too early.
+	n=0
+	while [ $n -lt 20 ] && ! grep -q ":FFE0 00000000:0000 0A" /proc/net/tcp 2>/dev/null; do
+		usleep 50000; n=$((n + 1))
+	done
+fi
+
+echo "-becker-ip 127.0.0.1 -becker-port $PORT"

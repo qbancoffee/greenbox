@@ -1,0 +1,7 @@
+config BR2_PACKAGE_GREENBOX_TAPE
+	bool "greenbox-tape"
+	depends on BR2_PACKAGE_ALSA_LIB
+	help
+	  Live cassette audio for an unmodified XRoar, loaded with
+	  LD_PRELOAD: two special tape file names become the sound
+	  card's input (CLOAD) and output (CSAVE).

@@ -1,0 +1,42 @@
+#!/bin/sh
+# greenbox-volume up|down|mute: change the sound volume while the emulator runs
+# (called by greenbox-hotkey for the volume keys and Ctrl+Alt+Up/Down).
+# Steps of 5 on the same loudness-mapped scale as GREENBOX_VOLUME (see
+# greenbox-audio). The new level is written to GBOXDATA/greenbox.env 2 s after the
+# last change, so it is kept for the next boot without a write per press.
+STEP=5
+for c in /proc/asound/card[0-9]*; do
+	[ -d "$c" ] || continue
+	n=${c##*card}
+	ctl=Master
+	amixer -c "$n" sget Master >/dev/null 2>&1 || ctl=PCM
+	case "$1" in
+	up) amixer -q -M -c "$n" sset "$ctl" playback "$STEP%+" unmute 2>/dev/null ;;
+	down) amixer -q -M -c "$n" sset "$ctl" playback "$STEP%-" 2>/dev/null ;;
+	mute) amixer -q -c "$n" sset "$ctl" playback toggle 2>/dev/null ;;
+	esac
+done
+[ "$1" = mute ] && exit 0
+
+# Remember the level (the sound output's card, see greenbox-sound-out) for
+# the next boot.
+VOL=$(amixer -M sget Master 2>/dev/null || amixer -M sget PCM 2>/dev/null)
+VOL=$(echo "$VOL" | sed -n 's/.*\[\([0-9]*\)%\].*/\1/p' | head -n1)
+[ -n "$VOL" ] || exit 0
+echo "$VOL" > /run/greenbox-volume.pending
+STAMP=$(cat /proc/uptime)
+echo "$STAMP" > /run/greenbox-volume.stamp
+(
+	sleep 2
+	# Only the last change in a burst of presses writes the file.
+	[ "$(cat /run/greenbox-volume.stamp 2>/dev/null)" = "$STAMP" ] || exit 0
+	F=/data/greenbox.env
+	[ -w "$F" ] || exit 0
+	if grep -q '^GREENBOX_VOLUME=' "$F"; then
+		sed -i "s/^GREENBOX_VOLUME=[0-9]*/GREENBOX_VOLUME=$VOL/" "$F"
+	else
+		printf 'GREENBOX_VOLUME=%s\r\n' "$VOL" >> "$F"
+	fi
+	sync
+) </dev/null >/dev/null 2>&1 &
+exit 0

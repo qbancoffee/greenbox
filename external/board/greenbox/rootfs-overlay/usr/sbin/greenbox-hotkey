@@ -1,0 +1,23 @@
+#!/bin/sh
+# Hot keys while the emulator runs (read by greenbox-keys straight from the
+# keyboards, so the emulator needs no changes):
+#   Ctrl+Alt+O                 stop the emulator and open the settings menu
+#   Volume Up/Down, Mute keys  change the volume (greenbox-volume)
+#   Ctrl+Alt+Up / Down         the same, for keyboards without media keys
+# Started by greenbox-session (which restarts it if it is not running).
+echo $$ > /run/greenbox-hotkey.pid
+while :; do
+	/usr/sbin/greenbox-keys watch | while read -r key; do
+		case "$key" in
+		menu)
+			pids=$(pidof xroar) || continue
+			touch /run/greenbox-menu-request
+			kill $pids
+			;;
+		volup) /usr/sbin/greenbox-volume up ;;
+		voldown) /usr/sbin/greenbox-volume down ;;
+		mute) /usr/sbin/greenbox-volume mute ;;
+		esac
+	done
+	sleep 2
+done

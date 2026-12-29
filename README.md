@@ -1,0 +1,269 @@
+# GreenBox
+
+**Turn an old PC into a dedicated Tandy Color Computer or Dragon.**
+
+GreenBox is a bootable USB stick image (and ISO) for x86 PCs. Write it to
+a stick, copy your ROMs onto it, and boot: the green CoCo screen appears,
+with no desktop, no login and no Linux boot messages. Install it onto the
+PC's own disk and the old PC becomes a CoCo for good.
+
+The name comes from the green screen of the Motorola MC6847 video chip
+shared by the CoCo, Dragon, MC-10 and Alice, all built on Motorola's 6809
+reference design (the MC-10 and Alice use its 6803 cousin).
+
+* Base: **Buildroot 2026.02 LTS**, Linux 6.18 LTS, BusyBox, eudev
+* Emulator: **XRoar 1.13.1**, plus one patch for the CoCo's serial port, on SDL2 with KMS/DRM (no X11).
+  CoCo 1/2/3 (6809 and 6309), Deluxe CoCo, Dragon 32/64/200-E/Professional,
+  Tano Dragon, Tandy MC-10, Matra Alice
+* Boots on **BIOS and UEFI**, from one USB stick that also holds your ROMs,
+  disks and settings, or from an internal disk after installation
+* Reaches the emulator about 2 s after the kernel starts in QEMU, and 3.7 s
+  on a ThinkPad T430
+
+New here? Read [QUICKSTART.txt](QUICKSTART.txt). The full write-up of the
+project (what was built, problems solved, decisions, test results) is in
+[docs/project-report.md](docs/project-report.md).
+
+> **This whole project was vibe coded**: it was built by describing what I
+> wanted to an AI assistant (Claude Code) and testing the results in QEMU
+> and on real PCs.
+
+## Why this exists
+
+I had an older laptop and desktop that I was going to e-recycle, because
+they were borderline usable even with Linux installed. Then it occurred to
+me that I could make them dedicated CoCo machines.
+
+I thought about how much of a chore it would be to install Linux on each
+one and then configure an emulator on each. I wondered if something could
+be created that would let you just boot off a USB stick and start using a
+CoCo emulator.
+
+I also wanted it to be usable almost like a real CoCo, meaning that you
+could interact with peripherals. Today that works with cassette tape
+recorders, through the sound card, and with serial ports, for DriveWire.
+Maybe hardware will be developed in the future to allow the use of a
+cartridge port.
+
+## Status
+
+Phases 1-3 of the brief are done: proof of concept, real hardware, and the
+appliance features (installer, menu, profiles, updates). Phase 4, a link
+to real CoCo hardware, is on hold until the adapter hardware is built.
+
+## Features
+
+**Using it**
+
+* **Settings menu**: press Ctrl+Alt+O while the emulator runs, or hold
+  Space at power-on. It sets the computer, the disk in drive 0, serial,
+  cassette, keyboard, volume and graphics, and offers profiles, import,
+  install, a diagnostic log, a maintenance shell, restart and power-off.
+  It edits `GBOXDATA/greenbox.env` in place (comments and line endings kept).
+* **Profiles**: named sets of per-game settings (computer, disk,
+  DriveWire or serial port, extra XRoar options) in `GBOXDATA/profiles/NAME.env`.
+* **ROMs** under XRoar's own file names only (`roms/README.TXT`). The menu
+  lists all 16 XRoar machines and marks those whose ROM is missing.
+* **Import** ROMs, disk and tape images from a second USB stick
+  (FAT/exFAT/NTFS/CD, read-only), with a checklist.
+* **Installer**: installs onto an internal SATA, NVMe, eMMC or USB disk
+  (BIOS and UEFI), keeping ROMs, disks, profiles and settings. "Update"
+  replaces only the system and can copy new ROMs from the stick.
+* **Volume**: laptop media keys or Ctrl+Alt+Up/Down while running.
+* **Sound output**: automatic (the speaker/headphone jack, else the
+  monitor's HDMI/DisplayPort sound), or chosen in the menu; volume control
+  works on HDMI too (software volume).
+* **Keyboard**: language (20 layouts), physical layout, and positional or
+  translated key mapping.
+* **USB gamepads** act as the CoCo joysticks (first pad right, second left).
+* **DriveWire** over a USB serial adapter to a DriveWire server on another
+  computer through the emulated CoCo's own serial port, like a real CoCo
+  (38400, 57600 or 115200 baud for the CoCo 1, 2 and 3), or the Dragon 64's
+  and Tano Dragon's (19200). HDB-DOS is built in.
+* **The CoCo's or Dragon 64's own serial port**: terminal programs, modems,
+  `DLOAD` and printers, through a USB serial adapter or a serial
+  port built into the PC. For the other computers, a simpler substitute
+  offers BASIC printing and a two-way channel for your own programs. The
+  RS-232 Pak is not emulated.
+* **Guided serial port test** in the menu: a BASIC program on the emulated
+  computer explains each step, checks the data, and leaves a report in
+  `GBOXDATA/serial-test.txt`.
+* **Cassette through the sound card**: CLOAD/CLOADM from a real cassette
+  player or a WAV played on another computer; CSAVE to a recorder, also
+  saved as `GBOXDATA/tapes/csave-NNN.wav`.
+* **Free software on the stick**: NitrOS-9 3.3.0 boot disks for every
+  machine (`disks/`), their DriveWire versions (`disks/drivewire/`), and
+  the source code of the free software included (`sources/`).
+* **Crash handling**: if XRoar stops with an error, the menu opens with
+  the reason instead of restarting it.
+
+**Under the hood**
+
+* Read-only zstd SquashFS system (`boot/rootfs.sqfs`) read from the medium
+  on demand under a tmpfs overlay: power loss cannot corrupt it, and RAM
+  in use with the emulator running is about 60-70 MB.
+* **Every GPU**: all display drivers are modules loaded by udev for the
+  GPU present, with all firmware: Intel i915/xe, AMD radeon/amdgpu, NVIDIA
+  nouveau (with GSP), GMA 500, VirtualBox, Hyper-V, VMware, QEMU,
+  DisplayLink USB 2.0. Mesa draws on the GPU with i915 (Intel gen2-3),
+  crocus (gen4-7), iris (gen8+), r300/r600/radeonsi and nouveau; anything
+  else uses the firmware framebuffer and llvmpipe (CPU drawing).
+* XRoar is the stock release plus two patches, for the CoCo's and the Dragon 64's serial ports
+  (`external/package/xroar/`). Everything else the appliance adds lives around it:
+  `greenbox-keys` reads hot keys straight from evdev, `libgreenbox-tape.so`
+  (LD_PRELOAD) connects the tape to the sound card, `libgreenbox-print.so`
+  makes BASIC printing on the Dragon 32 and MC-10 immediate, where socat bridges
+  the serial port. SDL2 carries three small KMS/DRM patches found on real
+  hardware (`external/patches/sdl2/`).
+* `GBOXDATA/greenbox-log.txt` is written 15 s after every boot (hardware, GPU,
+  sound, storage, XRoar log, kernel log), so a machine with a blank screen
+  can be diagnosed from another PC. The settings menu can also save it to
+  any FAT32/exFAT USB drive, for example when running from a CD.
+
+## Tested hardware
+
+| Machine | CPU | RAM | Graphics | Boot | Notes |
+|---|---|---|---|---|---|
+| Lenovo ThinkPad T430 | Intel Core i5-3320M, 2.6 GHz (Ivy Bridge) | 8 GB | Intel HD 4000 (i915) | Legacy BIOS (CSM), USB 2.0 stick | Main test machine. Boots to XRoar in 3.7 s. CoCo 2 and CoCo 3 games run at full speed (after the CPU governor fix). Volume buttons, settings menu, installer and "Update the system only" confirmed. |
+| ECS LIVA (BAT-MINI) | Intel Celeron N2807, 1.58 GHz (Bay Trail) | 2 GB | Intel Bay Trail gen7 (i915, crocus) | UEFI | Was very sluggish with CPU drawing at 1600x1200; runs well with the crocus GPU driver. Installs to and runs from its internal eMMC (needed Bay Trail LPSS/GPIO kernel support). |
+| HP ENVY m7 Notebook (80E6) | Intel Core i7-6500U, 2.5 GHz (Skylake) | 16 GB | Intel HD 520 (i915, iris) + NVIDIA GeForce 940M (GM108, nouveau; Optimus, no outputs) | UEFI | Works. First real machine on iris. Emulator at 4.2 s; Intel display firmware and HD-audio link to i915 fine with i915 as a module; nouveau loads for the unused 940M. |
+| Gigabyte B550M DS3H AC R2 (desktop) | AMD Ryzen 5 5500F, 6 cores | 16 GB | AMD Radeon RX 7600 (Navi 33, amdgpu), HDMI at 2560x1080 | Legacy BIOS (CSM) | First AMD GPU: picture works. No sound at first: card 0 was the Radeon's HDMI audio, which has no device 0, so ALSA's default output failed. Fixed by choosing the output automatically: GreenBox now picks the motherboard Realtek ALC1220 jack, and sound works through headphones. |
+| Dell Inspiron 660 (desktop) | Intel Core i5-3330, 3.0 GHz (Ivy Bridge) | 8 GB | Intel HD 2500 (i915, crocus), HDMI at 1920x1200 | UEFI | Works. Emulator started 5 s late because DriveWire was "auto" with no adapter plugged in at power-on (the wait now happens once per boot only). |
+| Dell Latitude 7290 | Intel Core i7 (Kaby Lake R) | — | Intel (i915) | — | Boots and runs. Ctrl+Alt+O opens the menu. |
+
+Also confirmed on real hardware: DriveWire 4 over a USB serial adapter
+(CoCo 2), a PDP Xbox One controller, CLOAD and CLOADM from a cassette
+player and from WAV files, profiles, the update copying new ROMs, the
+MC-10 and Alice, and the menu volume fix. Not yet tried on real hardware:
+NVIDIA as the display GPU, CSAVE/CSAVEM to a recorder, import. QEMU (BIOS and
+UEFI, ISO and USB) is tested for every change. UEFI Secure Boot must be
+disabled.
+
+## Building
+
+Host requirements (Ubuntu 24.04):
+
+```sh
+sudo apt install build-essential git wget cpio unzip rsync bc file \
+                 libncurses-dev qemu-system-x86 qemu-system-gui ovmf
+make            # first build: about 2-3 hours on a fast PC (it also builds
+                # LLVM/clang for the build machine); downloads about 1.2 GB
+make -j32       # optional: build several packages at once (any number)
+```
+
+Compiled objects are cached in `build/ccache` (ccache), so a rebuild after
+`make clean` is much faster than the first build. `make clean` keeps the
+downloads and the cache; `make distclean` removes everything under `build/`.
+
+Images in `build/output/images/`:
+
+| Image | Use |
+|---|---|
+| `greenbox-usb.img` (512 MB) | **Single USB stick** (1 GB or larger). One FAT32 partition labelled `GBOXDATA` holds the boot files (hidden) and the user's files, all editable from any PC. GRUB in the MBR for BIOS, `\EFI\BOOT\BOOTX64.EFI` for UEFI. |
+| `greenbox.iso` (227 MB) | CD, or a read-only stick. User data then goes on a second `GBOXDATA` stick. |
+
+The partition size can be changed with `GREENBOX_USB_IMAGE_MB=1024 make`.
+To write the stick (this erases it):
+
+```sh
+sudo dd if=build/output/images/greenbox-usb.img of=/dev/sdX bs=4M conv=fsync
+```
+
+## Running in QEMU
+
+```sh
+make qemu-stick                  # single-stick image as a USB stick (UEFI)
+scripts/run-qemu.sh stick-bios   # same, legacy BIOS
+make qemu / make qemu-efi        # ISO as a CD (BIOS / UEFI)
+```
+
+`make qemu-stick` runs a writable copy, `build/qemu-stick.img`. To add
+ROMs to it: `mcopy -i build/qemu-stick.img@@1M my-roms/*.rom ::/roms/`.
+See [TESTING-QEMU.txt](TESTING-QEMU.txt).
+
+## The GBOXDATA stick
+
+```
+GBOXDATA/
+  greenbox.env          all settings (the menu edits it; any text editor works)
+  roms/             your ROMs, XRoar names: bas13.rom extbas11.rom disk11.rom coco3.rom ...
+  disks/            .dsk/.vdk/.jvc/.dmk images, incl. the NitrOS-9 boot disks
+  disks/drivewire/  NitrOS-9 for booting from a DriveWire server
+  tapes/            CSAVE recordings (csave-001.wav, ...)
+  profiles/         saved profiles (NAME.env)
+  sources/          source code of the free software included
+  greenbox-log.txt      diagnostic report from the last boot
+  xroar.conf        optional: your own XRoar configuration
+```
+
+Sticks and installed disks made before the project was renamed GreenBox
+(label `COCODATA`, settings in `coco.env` with `COCO_*` names) still
+work: at the first boot their settings and profiles are converted to
+`greenbox.env` and `GREENBOX_*`, and the old file is kept as
+`coco.env.old`.
+
+ROMs are not included: the Tandy and Dragon ROMs are copyrighted, and no
+free replacement exists. For personal builds only, ROMs placed in the
+project's `roms/` folder are baked into the image (never distribute such
+an image).
+
+## Maintenance
+
+* Hold **Shift** at power-on for the boot menu: verbose boot, maintenance
+  shell, safe graphics (`nomodeset`).
+* `GREENBOX_GPU=software` in `greenbox.env` forces CPU drawing if a GPU driver
+  misbehaves.
+* In QEMU, a root login (no password, development only) is on the serial
+  console.
+
+## Licensing
+
+* GreenBox itself (the build configuration, scripts, tools and docs in
+  this repository) is free software under the GNU General Public License,
+  version 3 or (at your option) any later version: see [LICENSE](LICENSE).
+* XRoar (GPL-3.0+), Linux, Buildroot, Mesa and the other packages keep
+  their own licences; firmware is redistributed under the linux-firmware
+  licences.
+* NitrOS-9 3.3.0 is GPLv2 per its project page; its source ships in
+  `sources/`.
+* HDB-DOS is published as open source by the ToolShed project, but has no
+  licence file. It is built from that source, and its source ships in
+  `sources/`. ToolShed's Tandy ROM disassembly is used only at build time
+  to generate the BASIC entry-point addresses, and is never shipped.
+* No ROMs and no commercial software are included.
+
+## Source tree
+
+```
+Makefile                               top-level wrapper (pins the Buildroot version)
+external/                              BR2_EXTERNAL tree: everything project-specific
+  configs/greenbox_x86_64_defconfig    the whole system configuration
+  package/xroar/                       XRoar 1.13.1 (SDL2 + ALSA) + serial port patch
+  package/greenbox-keys/               evdev hot keys (menu, volume, Space at power-on)
+  package/greenbox-tape/               libgreenbox-tape.so: cassette through the sound card
+  package/greenbox-serial/             libgreenbox-print.so: immediate printing to the serial port; serial test programs (test/)
+  package/greenbox-hdbdos/             HDB-DOS ROMs built from ToolShed source
+  package/lwtools/                     6809 assembler for the build machine
+  package/greenbox-free-disks/         NitrOS-9 disks and source for the stick
+  package/mesa3d-intel/                crocus + iris without OpenCL on the target
+  package/linux-firmware-nvidia/       NVIDIA firmware (Buildroot has no option)
+  patches/sdl2/                        KMS/DRM fixes found on real hardware
+  board/greenbox/
+    linux.fragment                     kernel options added to x86_64_defconfig
+    busybox.fragment
+    grub-early.cfg, grub.cfg           boot medium search, hidden menu, command line
+    post-build.sh, post-image.sh       rootfs trimming; ISO and USB image
+    genimage-usb.cfg                   USB image layout (MBR + GRUB + FAT32 GBOXDATA)
+    gboxdata/                          files placed on the stick (greenbox.env, READMEs)
+    initrd/init                        finds the medium, mounts rootfs.sqfs + overlay
+    rootfs-overlay/usr/sbin/           greenbox-session, greenbox-menu, greenbox-install,
+                                       greenbox-import, greenbox-audio, greenbox-diag, ...
+scripts/run-qemu.sh
+docs/                                  project report, architecture, measurements
+roms/                                  your ROMs, git-ignored (never distributed)
+```
+
+After editing overlay files, run `make` again. Buildroot never deletes
+files removed from the overlay: delete them from `build/output/target`
+too. A changed configure option of a package needs `make <pkg>-dirclean`
+(Buildroot builds without dependency tracking).

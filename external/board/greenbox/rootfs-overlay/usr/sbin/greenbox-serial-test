@@ -1,0 +1,77 @@
+#!/bin/sh
+# Guided serial port test (settings menu > Serial > Test the serial port).
+#
+# The test is a BASIC program run on the emulated computer. It writes each
+# result to cassette (PRINT#-1), which XRoar records in $CAS, where they are
+# read from.
+#
+#   greenbox-serial-test start MACHINE
+#       Print the XRoar options, and stop XRoar when the program is done.
+#   greenbox-serial-test report MACHINE PORT
+#       After XRoar has stopped: add the results to serial-test.txt on the
+#       stick, and leave a summary for the menu. Fails if there are none.
+
+CAS=/run/greenbox-serial-test.cas
+RESULT=/run/greenbox-serial-test.result
+REPORT=/data/serial-test.txt
+
+results() { tr '\r' '\n' < $CAS 2>/dev/null | sed -n 's/.*GB: \(.*\)\.$/\1/p'; }
+finished() { results | grep -q '^0 END'; }
+
+case $1 in
+start)
+	rm -f $CAS $RESULT
+	case $2 in
+	coco*|deluxecoco) prog=coco ;;
+	*) prog=dragon ;;
+	esac
+	# setsid: see greenbox-session. Ends with the emulator.
+	setsid sh -c '
+		sleep 5
+		while pidof xroar >/dev/null; do
+			"$0" finished && { sleep 1; killall xroar; exit; }
+			sleep 1
+		done' "$0" </dev/null >/dev/null 2>&1 &
+	echo "-no-machine-cart -tape-write $CAS -run /usr/share/greenbox/serial-test/$prog.bas"
+	;;
+finished)
+	finished
+	;;
+report)
+	n=$(results | grep -vc '^0 END')
+	if [ "$n" = 0 ]; then
+		rm -f $CAS
+		echo "The test was stopped before the first result." > $RESULT
+		exit 1
+	fi
+	port=$(cat /run/greenbox-serial.tty 2>/dev/null)
+	{
+		echo "==== GreenBox serial port test, $(date '+%Y-%m-%d %H:%M') ===="
+		echo "Computer: $2"
+		echo "Port: ${port:-$3} ($(/usr/sbin/greenbox-serial list | sed -n "s:^$port|::p"))"
+		echo
+		results | grep -v '^0 END'
+		finished || echo "Stopped before the end."
+		echo
+		echo "Emulator's messages:"
+		grep '^\[serial\]' /run/xroar.log | tail -n 25
+		echo
+	} > /run/greenbox-serial-test.txt
+	{
+		results | grep -v '^0 END' | sed 's/8 DATA BITS,NO PARITY,. STOP//;s/7 DATA BITS,EVEN PARITY,1 STOP/7E1/;s/ *: /: /'
+		finished || echo "Stopped before the end."
+		echo
+		if [ -d /data ] && [ -w /data ] && sed 's/$/\r/' /run/greenbox-serial-test.txt >> $REPORT; then
+			sync
+			echo "Saved in serial-test.txt on the stick."
+		else
+			echo "The medium is read-only: the full report is in /run/greenbox-serial-test.txt until the PC is switched off."
+		fi
+	} > $RESULT
+	rm -f $CAS
+	;;
+*)
+	echo "usage: greenbox-serial-test start MACHINE | report MACHINE PORT" >&2
+	exit 1
+	;;
+esac

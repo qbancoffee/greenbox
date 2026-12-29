@@ -1,0 +1,36 @@
+kmsdrm: scan out XRGB8888 instead of ARGB8888
+
+Older GPUs (Intel gen4-8 such as Ivy Bridge) cannot scan out ARGB8888
+on the primary plane: drmModeSetCrtc fails with EINVAL and the screen
+stays black ("Could not set videomode on CRTC", "Could not queue
+pageflip: -22"). Use XRGB8888, which every KMS driver supports, and
+require a matching EGL visual.
+
+---
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.c	2025-01-01 10:47:53.000000000 -0500
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.c	2026-12-25 21:53:42.394427304 -0500
+@@ -1193,7 +1193,10 @@
+     SDL_VideoDisplay *display = SDL_GetDisplayForWindow(window);
+     SDL_DisplayData *dispdata = (SDL_DisplayData *)display->driverdata;
+ 
+-    uint32_t surface_fmt = GBM_FORMAT_ARGB8888;
++    /* XRGB, not ARGB: the primary plane of older GPUs (e.g. Intel gen4-8,
++       Ivy Bridge) does not scan out formats with alpha, and drmModeSetCrtc
++       then fails with EINVAL. Every KMS driver supports XRGB8888. */
++    uint32_t surface_fmt = GBM_FORMAT_XRGB8888;
+     uint32_t surface_flags = GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING;
+ 
+     EGLContext egl_context;
+@@ -1562,6 +1565,12 @@
+             _this->gl_config.driver_loaded = 1;
+         }
+ 
++        /* Pick an EGL config whose native visual matches the GBM surface
++           format above, or Mesa refuses to create the window surface. */
++        if (_this->egl_data) {
++            SDL_EGL_SetRequiredVisualId(_this, GBM_FORMAT_XRGB8888);
++        }
++
+         /* Create the cursor BO for the display of this window,
+            now that we know this is not a VK window. */
+         KMSDRM_CreateCursorBO(display);

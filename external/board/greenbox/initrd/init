@@ -1,0 +1,84 @@
+#!/bin/sh
+# GreenBox initrd. Finds the boot medium (the GBOXDATA USB stick, a CD
+# or any disk carrying boot/greenbox and boot/rootfs.sqfs), mounts the
+# read-only SquashFS system image with a tmpfs layer on top so it behaves as
+# writable, and hands over to its /sbin/init. Library pages are then read
+# from the medium on demand instead of all being held in RAM.
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+
+case " $(cat /proc/cmdline) " in *" greenbox.verbose=1 "*) VERBOSE=1 ;; *) VERBOSE= ;; esac
+say() { [ -n "$VERBOSE" ] && echo "initrd: $*"; }
+
+fail() {
+	echo
+	echo "GreenBox: $*"
+	echo "Starting a shell. Type 'reboot' to restart."
+	exec setsid cttyhack sh
+}
+
+# Try every block device: mount read-only, look for the marker and image.
+# (USB storage appears a moment after the kernel starts: retry for up to
+# 15 s.) /proc/partitions also lists CD drives, which blkid does not.
+# GRUB passes the FAT volume ID of the partition it booted from
+# (greenbox.uuid=XXXX-XXXX): prefer that one, so a PC with the system on its
+# disk and a CoCo stick plugged in uses its own copy. After 5 s, accept any.
+WANT=
+for arg in $(cat /proc/cmdline); do
+	case "$arg" in
+	greenbox.uuid=?*) WANT=$(echo "${arg#greenbox.uuid=}" | tr a-z A-Z) ;;
+	coco.uuid=?*) WANT=$(echo "${arg#coco.uuid=}" | tr a-z A-Z) ;;   # before the rename
+	esac
+done
+mkdir -p /medium
+found=
+tries=0
+while [ -z "$found" ] && [ $tries -lt 150 ]; do
+	for dev in $(sed -n 's/^ *[0-9]\+ \+[0-9]\+ \+[0-9]\+ \+\([a-z].*\)$/\1/p' /proc/partitions); do
+		case "$dev" in loop*|ram*|zram*) continue ;; esac
+		# Only ISO 9660 and FAT: a read-only mount of other filesystems
+		# (e.g. ext4 journal replay) could still write to internal disks.
+		mount -t iso9660 -o ro "/dev/$dev" /medium 2>/dev/null ||
+			mount -t vfat -o ro "/dev/$dev" /medium 2>/dev/null || continue
+		if [ -f /medium/boot/greenbox ] && [ -f /medium/boot/rootfs.sqfs ]; then
+			if [ -z "$WANT" ] || [ $tries -ge 50 ] ||
+			   blkid "/dev/$dev" | tr a-z A-Z | grep -q "UUID=\"$WANT\""; then
+				found=$dev
+				break
+			fi
+		fi
+		umount /medium
+	done
+	[ -n "$found" ] && break
+	usleep 100000
+	tries=$((tries + 1))
+done
+[ -n "$found" ] || fail "boot medium not found (no device with boot/rootfs.sqfs)."
+say "boot medium /dev/$found after $tries retries (wanted ${WANT:-any})"
+
+# The single-stick image's FAT partition (label GBOXDATA, or COCODATA before
+# the rename to GreenBox) is also the user's
+# data volume: remount it writable now, with 'flush' so data reaches the
+# stick promptly. greenbox-mount-data later bind-mounts it at /data.
+if blkid "/dev/$found" | grep -q 'TYPE="vfat"' && blkid "/dev/$found" | grep -q -e 'LABEL="GBOXDATA"' -e 'LABEL="COCODATA"'; then
+	umount /medium
+	mount -t vfat -o rw,noatime,flush,uid=0,gid=0,umask=022 "/dev/$found" /medium ||
+		mount -t vfat -o ro "/dev/$found" /medium
+fi
+
+mkdir -p /lower /rw /newroot
+mount -t squashfs -o ro,loop /medium/boot/rootfs.sqfs /lower ||
+	fail "cannot mount boot/rootfs.sqfs"
+mount -t tmpfs -o mode=0755 tmpfs /rw
+mkdir -p /rw/upper /rw/work
+mount -t overlay overlay -o lowerdir=/lower,upperdir=/rw/upper,workdir=/rw/work /newroot ||
+	fail "cannot set up the overlay root"
+
+# Keep the medium reachable from the new root (/media/boot), then switch.
+mount --move /medium /newroot/media/boot
+mount --move /dev /newroot/dev
+umount /sys /proc
+exec switch_root /newroot /sbin/init

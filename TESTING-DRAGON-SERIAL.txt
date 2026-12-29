@@ -1,0 +1,138 @@
+TESTING THE DRAGON 64'S SERIAL PORT ON REAL HARDWARE
+=======================================================================
+
+For the Dragon 64; the Tano Dragon and Dragon 200-E should behave the same.
+
+THE QUICK WAY: settings menu > Serial > Test the serial port. A program on
+the Dragon guides you through five tests and saves the results in
+serial-test.txt on the stick. Then do test 6 below (DriveWire).
+
+The other tests here are the same kind of thing by hand, if you want to
+look closer. Do them in order: each needs a little more than the last.
+
+YOU NEED
+
+  - the GreenBox stick with the image of 28 December 2026 or later
+  - the cable and adapters that worked for the CoCo's LLIST and DriveWire
+    tests (null-modem)
+  - another computer with a serial terminal program
+
+Key positions, if the keyboard is set to "by position" (the default):
+  "  Shift+2      #  Shift+3      $  Shift+4      &  Shift+6
+  (  Shift+8      )  Shift+9      :  the - key    -  the = key
+  =  Shift and the = key          >  Shift+.      <  Shift+,
+
+SET-UP
+
+  1. Close any DriveWire server on the other computer: it holds the port.
+  2. GreenBox: Ctrl+Alt+O for the settings menu. Computer: Dragon 64.
+  3. Serial > Direct serial port > First USB serial adapter found.
+  4. Save and start the machine.
+
+
+TEST 1: PRINTING (Dragon to PC)
+-----------------------------------------------------------------------
+Terminal: 1200 baud, 8 data bits, no parity, 2 stop bits.
+Type on the Dragon:
+
+    10 REM HELLO FROM THE DRAGON
+    20 PRINT "TEST"
+    POKE 1023,1
+    LLIST
+
+Expected: the listing appears in the terminal. Lines end with a carriage
+return only, so they may overprint each other: turn on "add line feed" in
+the terminal.
+Without the POKE, LLIST goes to the parallel printer port and nothing
+appears; that is correct.
+
+
+TEST 2: WAITING FOR THE OTHER END
+-----------------------------------------------------------------------
+  1. Unplug the serial cable from the GreenBox's adapter (leave the
+     adapter in the PC).
+  2. LLIST. Expected: no OK prompt. The Dragon waits.
+  3. Plug the cable back in, with the terminal still open. Expected: the
+     listing comes out and OK returns.
+
+If it does not wait, the adapter reports "ready" by itself; not a fault.
+
+
+TEST 3: SPEED CHANGES
+-----------------------------------------------------------------------
+NEW, then type:
+
+    10 POKE 1023,1
+    20 FOR S=22 TO 31
+    30 IF S=25 OR S=27 OR S=29 THEN 70
+    40 POKE &HFF07,S
+    50 PRINT#-2,"SPEED CODE";S
+    60 FOR T=1 TO 500:NEXT T
+    70 NEXT S
+
+Set the terminal to one speed, 8 data bits, no parity, 1 stop bit, and RUN.
+Expected: the line for that speed is readable, the others are garbage or
+missing. Repeat for as many speeds as you like:
+
+    22 =  300     24 = 1200     28 = 4800     31 = 19200
+    23 =  600     26 = 2400     30 = 9600
+
+
+TEST 4: TYPING BOTH WAYS
+-----------------------------------------------------------------------
+Terminal: 9600 baud, 8 data bits, no parity, 1 stop bit. NEW, then:
+
+    10 POKE &HFF07,30:POKE &HFF06,11
+    20 A$=INKEY$:IF A$<>"" THEN POKE &HFF04,ASC(A$)
+    30 IF PEEK(&HFF05) AND 8 THEN PRINT CHR$(PEEK(&HFF04));
+    40 GOTO 20
+
+RUN. Expected: what you type on either side appears on the other.
+Type at normal speed: BASIC is too slow for pasted text. Small letters
+show as inverse capitals on the Dragon. Break (Esc) stops the program.
+
+
+TEST 5: FULL SPEED, BOTH WAYS AT ONCE
+-----------------------------------------------------------------------
+A short machine code program that sends back everything it receives.
+Terminal as in test 4, with local echo off. NEW, then:
+
+    10 CLEAR 200,&H6FFF:T=0
+    20 FOR I=&H7000 TO &H7017:READ B:POKE I,B:T=T+B:NEXT I
+    30 IF T<>3133 THEN PRINT "TYPING ERROR IN DATA";T:END
+    40 POKE &HFF07,30:POKE &HFF06,11
+    50 PRINT "READY":EXEC &H7000
+    60 DATA 26,80,182,255,5,133,8,39,249,246,255,4
+    70 DATA 182,255,5,133,16,39,249,247,255,4,32,234
+
+RUN. At READY, paste a page of text into the terminal. Expected: the same
+text comes back, nothing missing or changed. The Dragon does not react to
+its keyboard now: press Reset (Ctrl+R) to stop.
+
+
+TEST 6: DRIVEWIRE (Dragon 64 and Tano Dragon only)
+-----------------------------------------------------------------------
+  1. Close the terminal. Start the DriveWire server at 19200 baud, with a
+     CoCo disk image (.dsk) you can spare in drive 0.
+  2. GreenBox: Serial > DriveWire > the port. Save and start the machine.
+     Expected: the start-up screen says HDB-DOS.
+  3. DIR. Expected: the files on the image.
+  4. 10 PRINT "HELLO"   then   SAVE"TEST"   then   DIR
+     Expected: TEST.BAS is listed.
+  5. NEW, LOAD"TEST", LIST. Expected: the line is back.
+
+CoCo machine code programs on the disk will mostly not run on a Dragon.
+
+
+IF SOMETHING FAILS
+-----------------------------------------------------------------------
+  Nothing arrives      Test 1: was POKE 1023,1 typed? It is lost at reset.
+                       The LLIST hangs: the terminal is closed, or the
+                       cable has no CTS (see "Printers" in QUICKSTART.txt).
+  Garbage              Speed, data bits or parity differ.
+  Characters missing   In test 4, normal when typing fast. In test 5, a
+                       fault: please report it.
+
+Please note the test number, what you saw, and the type of USB adapter,
+and keep serial-test.txt and greenbox-log.txt from the stick (for the
+log: settings menu > Save a diagnostic log, right after the failure).

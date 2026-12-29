@@ -1,0 +1,18 @@
+# GreenBox inittab (BusyBox init)
+::sysinit:/bin/mount -t proc proc /proc
+::sysinit:/bin/mkdir -p /dev/pts /dev/shm /run
+::sysinit:/bin/mount -a
+::sysinit:/bin/hostname -F /etc/hostname
+::sysinit:/etc/init.d/rcS
+
+# The display belongs to the emulator. greenbox-session decides between the
+# emulator and the maintenance shell, and is restarted if it ever exits.
+tty1::respawn:/usr/sbin/greenbox-session
+
+# Developer/diagnostic login on the first serial port (QEMU -serial stdio).
+# It gives way when that port is chosen in the settings (greenbox-getty).
+ttyS0::respawn:/usr/sbin/greenbox-getty
+
+::ctrlaltdel:/sbin/reboot
+::shutdown:/etc/init.d/rcK
+::shutdown:/bin/umount -a -r

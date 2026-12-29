@@ -1,0 +1,27 @@
+# Build tree: Buildroot checkout, downloads, output, images (many GB)
+/build/
+
+# ROMs are copyrighted: never commit them
+/roms/*
+!/roms/README.md
+
+# Images and files copied back from test machines
+*.img
+*.iso
+*.wav
+*.cas
+*.dsk
+/greenbox-log.txt
+/greenbox.env
+/coco.env
+
+# Personal helper scripts
+/prep.sh
+
+# Editors and OS clutter
+*~
+*.swp
+*.orig
+*.rej
+.DS_Store
+__pycache__/

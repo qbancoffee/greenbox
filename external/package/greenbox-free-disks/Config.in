@@ -1,0 +1,9 @@
+config BR2_PACKAGE_GREENBOX_FREE_DISKS
+	bool "greenbox-free-disks"
+	help
+	  Free disk images put on the GBOXDATA stick: NitrOS-9 boot
+	  disks for each CoCo/Dragon model XRoar emulates (disks/),
+	  their DriveWire versions (disks/drivewire/) and the NitrOS-9
+	  source code (sources/), as the GPL asks.
+
+	  https://sourceforge.net/projects/nitros9/

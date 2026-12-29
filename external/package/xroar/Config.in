@@ -1,0 +1,14 @@
+config BR2_PACKAGE_XROAR
+	bool "xroar"
+	depends on BR2_PACKAGE_SDL2
+	select BR2_PACKAGE_ZLIB
+	help
+	  XRoar: Dragon 32/64, Tandy CoCo 1/2/3 and MC-10 emulator
+	  (6809 and 6309 CPUs). Built here with the SDL2 UI, ALSA audio
+	  and Linux evdev/joydev joystick support, so it can run
+	  full-screen on DRM/KMS without X11 or Wayland.
+
+	  https://www.6809.org.uk/xroar/
+
+comment "xroar needs SDL2"
+	depends on !BR2_PACKAGE_SDL2

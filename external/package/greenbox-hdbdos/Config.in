@@ -1,0 +1,7 @@
+config BR2_PACKAGE_GREENBOX_HDBDOS
+	bool "greenbox-hdbdos"
+	help
+	  HDB-DOS ROMs assembled from the ToolShed source: hdbdw3cc1.rom,
+	  hdbdw3cc2.rom, hdbdw3cc3.rom and hdbdw3dgnsy6551.rom (DriveWire
+	  through the CoCo's or Dragon 64's own serial port) and hdblba.rom (IDE cartridge). Installed in
+	  /usr/share/greenbox/roms, with their source on the stick.

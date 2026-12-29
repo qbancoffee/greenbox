@@ -1,0 +1,29 @@
+kmsdrm: fall back to synced page flips when async flips are refused
+
+DRM_CAP_ASYNC_PAGE_FLIP says the driver supports async flips, not that
+every buffer can be flipped that way. i915 on Ivy Bridge rejects async
+flips of linear buffers with EINVAL, so with swap interval 0 every flip
+failed ("Could not queue pageflip: -22"), the first framebuffer stayed
+on screen while being rendered into, and nothing throttled rendering.
+Retry without the async flag and stop using it.
+---
+--- a/src/video/kmsdrm/SDL_kmsdrmopengles.c	2025-01-01 10:47:53.000000000 -0500
++++ b/src/video/kmsdrm/SDL_kmsdrmopengles.c	2026-12-25 22:12:36.864339179 -0500
+@@ -181,6 +181,17 @@
+         ret = KMSDRM_drmModePageFlip(viddata->drm_fd, dispdata->crtc->crtc_id,
+                                      fb_info->fb_id, flip_flags, &windata->waiting_for_flip);
+ 
++        /* The driver may advertise async flips but still refuse them for this
++           buffer: i915 before gen9 only flips tiled buffers asynchronously,
++           and a linear (software-rendered) buffer gets EINVAL on every frame.
++           Fall back to vblank-synced flips for the rest of the session. */
++        if (ret == -EINVAL && (flip_flags & DRM_MODE_PAGE_FLIP_ASYNC)) {
++            viddata->async_pageflip_support = SDL_FALSE;
++            flip_flags &= ~DRM_MODE_PAGE_FLIP_ASYNC;
++            ret = KMSDRM_drmModePageFlip(viddata->drm_fd, dispdata->crtc->crtc_id,
++                                         fb_info->fb_id, flip_flags, &windata->waiting_for_flip);
++        }
++
+         if (ret == 0) {
+             windata->waiting_for_flip = SDL_TRUE;
+         } else {

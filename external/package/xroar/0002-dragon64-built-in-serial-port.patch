@@ -1,0 +1,703 @@
+From: GreenBox
+Subject: Emulate the Dragon 64's built-in serial port
+
+-serial-port (see 0001) also connects the Dragon 64's 6551 ACIA to a host
+serial device: also the Tano Dragon and Dragon 200-E. XRoar's own 6551 only
+answers as if idle; without -serial-port it still does.
+
+Nearly everything is in the new files src/serial_acia.[ch]. When updating
+XRoar, if a hunk no longer applies, these are what is needed:
+ - Makefile.am: compile serial_acia.c
+ - mos6551.c, mos6551.h: pass reset and register access to serial_acia, if
+   there is one
+ - dragon64.c: serial_acia_new() and serial_acia_free()
+ - dragon.c, dragon.h: the 6551's interrupt output, to the CPU's IRQ
+ - xroar.c: help text
+
+--- a/src/Makefile.am	2026-12-28 20:12:29.071690869 -0500
++++ b/src/Makefile.am	2026-12-28 21:02:37.609425465 -0500
+@@ -21,6 +21,7 @@
+ 	auto_kbd.c auto_kbd.h \
+ 	ay891x.c ay891x.h \
+ 	becker.c becker.h \
++	serial_acia.c serial_acia.h \
+ 	serial_port.c serial_port.h \
+ 	blockdev.c blockdev.h \
+ 	breakpoint.c breakpoint.h \
+--- a/src/dragon/dragon.c	2026-12-28 20:12:29.073690935 -0500
++++ b/src/dragon/dragon.c	2026-12-28 21:02:37.611425535 -0500
+@@ -1055,7 +1055,7 @@
+ 	// Advance clock, collect IRQs
+ 	if (ncycles && !md->clock_inhibit) {
+ 		dragon_advance_clock(md, ncycles);
+-		MC6809_IRQ_SET(md->CPU, md->PIA0->a.irq || md->PIA0->b.irq);
++		MC6809_IRQ_SET(md->CPU, md->PIA0->a.irq || md->PIA0->b.irq || (md->acia_irq && *md->acia_irq));
+ 		MC6809_FIRQ_SET(md->CPU, md->PIA1->a.irq || md->PIA1->b.irq);
+ 	}
+ 
+--- a/src/dragon/dragon.h	2026-12-28 20:12:29.073690935 -0500
++++ b/src/dragon/dragon.h	2026-12-28 21:02:37.610425500 -0500
+@@ -97,6 +97,7 @@
+ 
+ 	struct printer_interface *printer_interface;
+ 	struct serial_port *serial_port;  // CoCo only; NULL if not in use
++	const bool *acia_irq;  // Dragon 64 only; NULL if not in use
+ 
+ 	struct {
+ 		struct keyboard_interface *interface;
+--- a/src/dragon/dragon64.c	2026-10-03 16:08:40.000000000 -0400
++++ b/src/dragon/dragon64.c	2026-12-28 21:02:37.610425500 -0500
+@@ -37,6 +37,7 @@
+ #include "ram.h"
+ #include "rombank.h"
+ #include "romlist.h"
++#include "serial_acia.h"
+ #include "xroar.h"
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+@@ -50,6 +51,7 @@
+ 	struct rombank *rom;
+ 
+ 	struct MOS6551 *ACIA;
++	struct serial_acia *serial_acia;  // NULL if not in use
+ };
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+@@ -140,6 +142,12 @@
+ 	if (!dragon_finish_common(md))
+ 		return 0;
+ 
++	// Built-in serial port
++	mdp->serial_acia = serial_acia_new(mdp->ACIA);
++	mdp->ACIA->serial_acia = mdp->serial_acia;
++	if (mdp->serial_acia)
++		md->acia_irq = &mdp->ACIA->IRQ;
++
+ 	// ROMs
+ 	mdp->dragon.ROM0 = rombank_new(8, 16384, 1);
+ 	mdp->ROM1 = rombank_new(8, 16384, 1);
+@@ -193,6 +201,7 @@
+ static void dragon64_free(struct part *p) {
+ 	struct dragon64 *mdp = (struct dragon64 *)p;
+ 	struct dragon *md = &mdp->dragon;
++	serial_acia_free(mdp->serial_acia);
+ 	rombank_free(mdp->ROM1);
+ 	rombank_free(mdp->dragon.ROM0);
+ 	vdg_pal_deinit(&md->vdg_pal);
+--- a/src/mos6551.c	2026-10-03 16:08:40.000000000 -0400
++++ b/src/mos6551.c	2026-12-28 21:02:37.610425500 -0500
+@@ -25,6 +25,7 @@
+ #include "logging.h"
+ #include "mos6551.h"
+ #include "part.h"
++#include "serial_acia.h"
+ #include "serialise.h"
+ 
+ static const struct ser_struct ser_struct_mos6551[] = {
+@@ -84,6 +85,8 @@
+ 	acia->status_reg = 0x10;
+ 	acia->command_reg = 0;
+ 	acia->control_reg = 0;
++	if (acia->serial_acia)
++		serial_acia_reset(acia->serial_acia);
+ }
+ 
+ static void mos6551_read(struct MOS6551 *acia, unsigned A, uint8_t *D) {
+@@ -137,6 +140,11 @@
+ void mos6551_access(void *sptr, bool RnW, unsigned A, uint8_t *D) {
+ 	struct MOS6551 *acia = sptr;
+ 
++	if (acia->serial_acia) {
++		serial_acia_access(acia->serial_acia, RnW, A, D);
++		return;
++	}
++
+ 	if (RnW) {
+ 		mos6551_read(acia, A, D);
+ 	} else {
+--- a/src/mos6551.h	2026-10-03 16:08:40.000000000 -0400
++++ b/src/mos6551.h	2026-12-28 21:02:37.610425500 -0500
+@@ -24,6 +24,8 @@
+ 
+ #include "part.h"
+ 
++struct serial_acia;
++
+ struct MOS6551 {
+ 	struct part part;
+ 
+@@ -32,6 +34,10 @@
+ 	uint8_t status_reg;
+ 	uint8_t command_reg;
+ 	uint8_t control_reg;
++
++	// Only if connected to a host serial port, else NULL
++	struct serial_acia *serial_acia;
++	uint8_t rx_data;
+ };
+ 
+ // Hardware reset
+--- a/src/serial_acia.c	1969-12-31 19:00:00.000000000 -0500
++++ b/src/serial_acia.c	2026-12-28 21:39:51.623170822 -0500
+@@ -0,0 +1,497 @@
++/** \file
++ *
++ *  \brief 6551 ACIA connected to a host serial device.
++ *
++ *  \copyright Copyright 2026 GreenBox
++ *
++ *  \licenseblock This file is part of XRoar, a Dragon/Tandy CoCo emulator.
++ *
++ *  XRoar is free software; you can redistribute it and/or modify it under the
++ *  terms of the GNU General Public License as published by the Free Software
++ *  Foundation, either version 3 of the License, or (at your option) any later
++ *  version.
++ *
++ *  See COPYING.GPL for redistribution conditions.
++ *
++ *  \endlicenseblock
++ */
++
++#include "top-config.h"
++
++// for cfmakeraw, CMSPAR, CRTSCTS
++#define _DEFAULT_SOURCE
++
++#include <stdlib.h>
++#include <string.h>
++
++#include "delegate.h"
++#include "xalloc.h"
++
++#include "events.h"
++#include "logging.h"
++#include "mos6551.h"
++#include "serial_acia.h"
++#include "xroar.h"
++
++#ifndef WINDOWS32
++
++#include <errno.h>
++#include <fcntl.h>
++#include <sys/ioctl.h>
++#include <termios.h>
++#include <unistd.h>
++
++#ifndef CMSPAR
++#define CMSPAR (0)
++#endif
++
++// Status register
++#define ST_PE   (0x01)
++#define ST_FE   (0x02)
++#define ST_OVRN (0x04)
++#define ST_RDRF (0x08)
++#define ST_TDRE (0x10)
++#define ST_NDCD (0x20)
++#define ST_NDSR (0x40)
++#define ST_IRQ  (0x80)
++
++// Command register
++#define CMD_DTR  (0x01)  // also enables receiver and interrupts
++#define CMD_IRD  (0x02)
++#define CMD_TIC  (0x0c)
++#define CMD_ECHO (0x10)
++#define CMD_PME  (0x20)
++
++#define TIC_OFF   (0x00)  // RTS off, transmitter off
++#define TIC_IRQ   (0x04)
++#define TIC_BREAK (0x0c)
++
++#define POLL_TICKS EVENT_MS(1)
++#define LINES_TICKS EVENT_MS(10)
++#define LINES_IRQ_TICKS EVENT_MS(100)
++#define REOPEN_TICKS EVENT_MS(2000)
++
++// The other end sees DTR go off some time later than it would over a real
++// cable.  What it sent until then is kept until the receiver is enabled again.
++#define DTR_GRACE_TICKS EVENT_MS(40)
++
++struct serial_acia {
++	struct MOS6551 *acia;
++	const char *device;
++
++	int fd;
++	bool warned;
++	event_ticks last_open;
++	bool reconfigure;  // speed or format changed
++	int host_out;  // DTR, RTS as last set on host port, -1 = not set
++	bool host_break;
++	int lines;  // CTS, DSR, DCD
++	event_ticks last_lines;
++
++	uint8_t tx_data;
++	bool tx_busy;
++	struct event tx_event;
++
++	struct event rx_event;
++	bool rx_busy;
++	event_ticks dtr_off;
++	uint8_t rx_buf[256];
++	uint8_t rx_err[256];  // ST_PE or ST_FE
++	int rx_escape;  // see host_receive()
++	int rx_len;
++};
++
++static void do_tx(void *);
++static void do_rx(void *);
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++
++// Speeds, by low four bits of control register.  "External clock" is the
++// crystal, 1.8432MHz / 16.
++
++static const struct { double baud; speed_t speed; } rates[16] = {
++	{ 115200., B115200 }, { 50., B50 }, { 75., B75 }, { 109.92, B110 },
++	{ 134.58, B134 }, { 150., B150 }, { 300., B300 }, { 600., B600 },
++	{ 1200., B1200 }, { 1800., B1800 }, { 2400., B2400 }, { 3600., B0 },
++	{ 4800., B4800 }, { 7200., B0 }, { 9600., B9600 }, { 19200., B19200 },
++};
++
++static int data_bits(struct serial_acia *sa) {
++	return 8 - ((sa->acia->control_reg >> 5) & 3);
++}
++
++static bool two_stop_bits(struct serial_acia *sa) {
++	return (sa->acia->control_reg & 0x80) &&
++	       !(data_bits(sa) == 8 && (sa->acia->command_reg & CMD_PME));
++}
++
++static event_ticks char_ticks(struct serial_acia *sa) {
++	double nbits = 2 + data_bits(sa) + ((sa->acia->command_reg & CMD_PME) ? 1 : 0);
++	if (two_stop_bits(sa))
++		nbits += (data_bits(sa) == 5 && !(sa->acia->command_reg & CMD_PME)) ? 0.5 : 1;
++	return nbits * EVENT_TICK_RATE / rates[sa->acia->control_reg & 15].baud;
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++
++// Host side
++
++static void host_close(struct serial_acia *sa) {
++	if (sa->fd >= 0)
++		close(sa->fd);
++	sa->fd = -1;
++	sa->rx_len = 0;
++	sa->rx_escape = 0;
++	sa->lines = 0;
++}
++
++// Set speed and format, once anything already sent is out.
++
++static void host_configure(struct serial_acia *sa) {
++	static const tcflag_t sizes[4] = { CS8, CS7, CS6, CS5 };
++	uint8_t control = sa->acia->control_reg;
++	uint8_t command = sa->acia->command_reg;
++	struct termios t;
++	sa->reconfigure = 0;
++	if (sa->fd < 0 || tcgetattr(sa->fd, &t) < 0)
++		return;
++	cfmakeraw(&t);
++	t.c_iflag &= ~IGNPAR;
++	t.c_iflag |= INPCK | PARMRK;
++	t.c_cflag &= ~(CSIZE | CSTOPB | PARENB | PARODD | CMSPAR | CRTSCTS);
++	t.c_cflag |= sizes[(control >> 5) & 3] | CREAD | CLOCAL;
++	if (two_stop_bits(sa))
++		t.c_cflag |= CSTOPB;
++	if (command & CMD_PME) {
++		t.c_cflag |= PARENB;
++		switch (command >> 6) {
++		case 0: t.c_cflag |= PARODD; break;
++		case 1: break;
++		case 2: t.c_cflag |= CMSPAR | PARODD; break;  // mark
++		case 3: t.c_cflag |= CMSPAR; break;  // space
++		}
++	}
++	t.c_cc[VMIN] = 1;
++	t.c_cc[VTIME] = 0;
++	speed_t speed = rates[control & 15].speed;
++	if (speed == B0) {
++		LOG_MOD_WARN("serial", "%.0f baud not supported\n", rates[control & 15].baud);
++	} else {
++		cfsetispeed(&t, speed);
++		cfsetospeed(&t, speed);
++		LOG_MOD_DEBUG(1, "serial", "%.0f baud\n", rates[control & 15].baud);
++	}
++	(void)tcsetattr(sa->fd, TCSADRAIN, &t);
++}
++
++static void host_open(struct serial_acia *sa) {
++	sa->last_open = event_current_tick;
++	if (strcmp(sa->device, "none") == 0)
++		return;
++	sa->fd = open(sa->device, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
++	struct termios t;
++	if (sa->fd < 0 || tcgetattr(sa->fd, &t) < 0) {
++		if (!sa->warned)
++			LOG_MOD_WARN("serial", "%s: %s\n", sa->device, strerror(errno));
++		sa->warned = 1;
++		host_close(sa);
++		return;
++	}
++	host_configure(sa);
++	tcflush(sa->fd, TCIFLUSH);
++	sa->host_out = -1;
++	sa->host_break = 0;
++	sa->warned = 0;
++	LOG_MOD_PRINT("serial", "connected to %s\n", sa->device);
++}
++
++// The device is gone (e.g. USB adapter unplugged) if there's a real error.
++static bool host_failed(struct serial_acia *sa, ssize_t r) {
++	if (r >= 0 || errno == EAGAIN || errno == EINTR)
++		return 0;
++	LOG_MOD_WARN("serial", "%s: %s\n", sa->device, strerror(errno));
++	sa->warned = 1;
++	host_close(sa);
++	return 1;
++}
++
++static bool interrupt(struct serial_acia *sa) {
++	if (!(sa->acia->command_reg & CMD_DTR))
++		return 0;
++	sa->acia->status_reg |= ST_IRQ;
++	sa->acia->IRQ = 1;
++	return 1;
++}
++
++// CTS, DSR and DCD, looked at no more often than LINES_TICKS, as asking a USB
++// adapter takes time.
++
++static void host_get_lines(struct serial_acia *sa) {
++	if ((event_ticks)(event_current_tick - sa->last_lines) >= LINES_TICKS) {
++		sa->last_lines = event_current_tick;
++		if (sa->fd < 0)
++			sa->lines = 0;
++		else if (ioctl(sa->fd, TIOCMGET, &sa->lines) < 0)
++			// Devices without control lines (e.g. a pseudo-terminal)
++			// can't say no.
++			sa->lines = (errno == ENOTTY || errno == EINVAL) ? TIOCM_CTS | TIOCM_DSR | TIOCM_CD : 0;
++	}
++	uint8_t status = sa->acia->status_reg & ~(ST_NDCD | ST_NDSR);
++	if (!(sa->lines & TIOCM_CD))
++		status |= ST_NDCD;
++	if (!(sa->lines & TIOCM_DSR))
++		status |= ST_NDSR;
++	bool changed = status != sa->acia->status_reg;
++	sa->acia->status_reg = status;
++	if (changed && !(sa->acia->command_reg & CMD_IRD))
++		(void)interrupt(sa);
++}
++
++static void host_set_lines(struct serial_acia *sa) {
++	uint8_t command = sa->acia->command_reg;
++	int out = ((command & CMD_DTR) ? TIOCM_DTR : 0) | ((command & (CMD_TIC | CMD_ECHO)) ? TIOCM_RTS : 0);
++	if (out != sa->host_out) {
++		int off = (TIOCM_DTR | TIOCM_RTS) & ~out;
++		(void)ioctl(sa->fd, TIOCMBIS, &out);
++		(void)ioctl(sa->fd, TIOCMBIC, &off);
++		sa->host_out = out;
++	}
++	bool brk = (command & CMD_TIC) == TIC_BREAK;
++	if (brk != sa->host_break) {
++		(void)ioctl(sa->fd, brk ? TIOCSBRK : TIOCCBRK);
++		sa->host_break = brk;
++	}
++}
++
++// The host marks a character with an error as $FF, 0, character, and sends a
++// real $FF twice.  It doesn't say which error: with parity on, assume that.
++
++static void host_receive(struct serial_acia *sa, uint8_t c, bool keep) {
++	uint8_t err = 0;
++	if (sa->rx_escape == 0 && c == 0xff) {
++		sa->rx_escape = 1;
++		return;
++	}
++	if (sa->rx_escape == 1 && c == 0) {
++		sa->rx_escape = 2;
++		return;
++	}
++	if (sa->rx_escape == 2) {
++		uint8_t command = sa->acia->command_reg;
++		if (!(command & CMD_PME))
++			err = ST_FE;
++		else if (!(command & 0x80))  // mark, space: not checked
++			err = ST_PE;
++	}
++	sa->rx_escape = 0;
++	if (!keep || sa->rx_len == (int)sizeof(sa->rx_buf))
++		return;
++	sa->rx_buf[sa->rx_len] = c;
++	sa->rx_err[sa->rx_len++] = err;
++}
++
++static void host_poll(struct serial_acia *sa) {
++	if (sa->fd < 0) {
++		if ((event_ticks)(event_current_tick - sa->last_open) < REOPEN_TICKS)
++			return;
++		host_open(sa);
++		if (sa->fd < 0)
++			return;
++	}
++	if (sa->reconfigure)
++		host_configure(sa);
++	host_set_lines(sa);
++	bool enabled = sa->acia->command_reg & CMD_DTR;
++	bool keep = enabled || (event_ticks)(event_current_tick - sa->dtr_off) < DTR_GRACE_TICKS;
++	uint8_t buf[sizeof(sa->rx_buf)];
++	size_t n = keep ? sizeof(sa->rx_buf) - sa->rx_len : sizeof(buf);
++	if (n == 0)
++		return;
++	ssize_t r = read(sa->fd, buf, n);
++	if (host_failed(sa, r))
++		return;
++	for (ssize_t i = 0; i < r; ++i)
++		host_receive(sa, buf[i], keep);
++}
++
++static void host_send(struct serial_acia *sa, uint8_t c) {
++	if (sa->fd < 0)
++		return;
++	if (sa->reconfigure)
++		host_configure(sa);
++	(void)host_failed(sa, write(sa->fd, &c, 1));
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++
++struct serial_acia *serial_acia_new(struct MOS6551 *acia) {
++	if (!xroar.cfg.serial.port || !*xroar.cfg.serial.port)
++		return NULL;
++	struct serial_acia *sa = xmalloc(sizeof(*sa));
++	*sa = (struct serial_acia){0};
++	sa->acia = acia;
++	sa->device = xroar.cfg.serial.port;
++	sa->fd = -1;
++	event_init(&sa->tx_event, MACHINE_EVENT_LIST, DELEGATE_AS0(void, do_tx, sa));
++	event_init(&sa->rx_event, MACHINE_EVENT_LIST, DELEGATE_AS0(void, do_rx, sa));
++	host_open(sa);
++	sa->last_lines = event_current_tick - LINES_TICKS;
++	event_queue_dt(&sa->rx_event, POLL_TICKS);
++	return sa;
++}
++
++void serial_acia_free(struct serial_acia *sa) {
++	if (!sa)
++		return;
++	event_dequeue(&sa->tx_event);
++	event_dequeue(&sa->rx_event);
++	host_close(sa);
++	free(sa);
++}
++
++void serial_acia_reset(struct serial_acia *sa) {
++	event_dequeue(&sa->tx_event);
++	sa->tx_busy = 0;
++	sa->rx_busy = 0;
++	sa->acia->IRQ = 0;
++	sa->acia->status_reg = ST_TDRE;
++	sa->reconfigure = 1;
++	sa->dtr_off = event_current_tick;
++	event_queue_dt(&sa->rx_event, POLL_TICKS);
++	host_get_lines(sa);
++}
++
++// Transmitter: a data register, and a shift register sending the previous
++// character.  Neither moves while CTS is off.
++
++static void tx_run(struct serial_acia *sa) {
++	uint8_t tic = sa->acia->command_reg & CMD_TIC;
++	if (sa->tx_busy)
++		return;
++	if (sa->acia->status_reg & ST_TDRE) {
++		// Nothing to send, but still an interrupt per character time
++		if (tic == TIC_IRQ && interrupt(sa))
++			event_queue_dt(&sa->tx_event, char_ticks(sa));
++		return;
++	}
++	host_get_lines(sa);
++	if (tic == TIC_OFF || tic == TIC_BREAK || !(sa->lines & TIOCM_CTS)) {
++		event_queue_dt(&sa->tx_event, POLL_TICKS);
++		return;
++	}
++	host_send(sa, sa->tx_data);
++	sa->tx_busy = 1;
++	event_queue_dt(&sa->tx_event, char_ticks(sa));
++	sa->acia->status_reg |= ST_TDRE;
++	if (tic == TIC_IRQ)
++		(void)interrupt(sa);
++}
++
++static void do_tx(void *sptr) {
++	struct serial_acia *sa = sptr;
++	sa->tx_busy = 0;
++	tx_run(sa);
++}
++
++static void do_rx(void *sptr) {
++	struct serial_acia *sa = sptr;
++	uint8_t command = sa->acia->command_reg;
++	if (sa->rx_busy && sa->rx_len > 0) {
++		// All of the character is in.
++		uint8_t c = sa->rx_buf[0];
++		uint8_t err = sa->rx_err[0];
++		--sa->rx_len;
++		memmove(sa->rx_buf, sa->rx_buf + 1, sa->rx_len);
++		memmove(sa->rx_err, sa->rx_err + 1, sa->rx_len);
++		if (sa->acia->status_reg & ST_RDRF) {
++			sa->acia->status_reg |= ST_OVRN;
++		} else {
++			sa->acia->rx_data = c;
++			sa->acia->status_reg |= ST_RDRF | err;
++		}
++		if ((command & (CMD_ECHO | CMD_TIC)) == CMD_ECHO)
++			host_send(sa, c);
++		if (!(command & CMD_IRD))
++			(void)interrupt(sa);
++	}
++	sa->rx_busy = 0;
++	host_poll(sa);
++	// Changes to DSR and DCD interrupt
++	if ((command & (CMD_DTR | CMD_IRD)) == CMD_DTR && (event_ticks)(event_current_tick - sa->last_lines) >= LINES_IRQ_TICKS)
++		host_get_lines(sa);
++	if ((command & CMD_DTR) && sa->rx_len > 0) {
++		sa->rx_busy = 1;
++		event_queue_dt(&sa->rx_event, char_ticks(sa));
++	} else {
++		event_queue_dt(&sa->rx_event, POLL_TICKS);
++	}
++}
++
++void serial_acia_access(struct serial_acia *sa, bool RnW, unsigned A, uint8_t *D) {
++	struct MOS6551 *acia = sa->acia;
++	switch ((A & 3) | (RnW ? 4 : 0)) {
++	case 0:
++		sa->tx_data = *D;
++		acia->status_reg &= ~ST_TDRE;
++		tx_run(sa);
++		break;
++	case 1:  // programmed reset
++	case 2: {
++		uint8_t old = acia->command_reg;
++		if (A & 1) {
++			acia->command_reg = (old & 0xe0) | CMD_IRD;
++			acia->status_reg &= ~ST_OVRN;
++		} else {
++			acia->command_reg = *D;
++		}
++		uint8_t changed = old ^ acia->command_reg;
++		if (changed & 0xe0)
++			sa->reconfigure = 1;
++		if ((changed & CMD_DTR) && !(acia->command_reg & CMD_DTR)) {
++			sa->dtr_off = event_current_tick;
++			acia->status_reg &= ~ST_IRQ;
++			acia->IRQ = 0;
++			if (sa->rx_busy) {
++				sa->rx_busy = 0;
++				event_queue_dt(&sa->rx_event, POLL_TICKS);
++			}
++		}
++		if ((acia->command_reg & CMD_TIC) == TIC_IRQ && (acia->status_reg & ST_TDRE) && (changed & (CMD_TIC | CMD_DTR))) {
++			(void)interrupt(sa);
++			tx_run(sa);
++		}
++	} break;
++	case 3:
++		if (acia->control_reg != *D)
++			sa->reconfigure = 1;
++		acia->control_reg = *D;
++		break;
++	case 4:
++		*D = acia->rx_data;
++		acia->status_reg &= ~(ST_RDRF | ST_OVRN | ST_FE | ST_PE);
++		break;
++	case 5:
++		host_get_lines(sa);
++		*D = acia->status_reg;
++		if (!(sa->lines & TIOCM_CTS))
++			*D &= ~ST_TDRE;
++		acia->status_reg &= ~ST_IRQ;
++		acia->IRQ = 0;
++		break;
++	case 6:
++		*D = acia->command_reg;
++		break;
++	case 7:
++		*D = acia->control_reg;
++		break;
++	}
++}
++
++#else
++
++struct serial_acia *serial_acia_new(struct MOS6551 *acia) { (void)acia; return NULL; }
++void serial_acia_free(struct serial_acia *sa) { (void)sa; }
++void serial_acia_reset(struct serial_acia *sa) { (void)sa; }
++void serial_acia_access(struct serial_acia *sa, bool RnW, unsigned A, uint8_t *D) { (void)sa; (void)RnW; (void)A; (void)D; }
++
++#endif
+--- a/src/serial_acia.h	1969-12-31 19:00:00.000000000 -0500
++++ b/src/serial_acia.h	2026-12-28 21:39:51.623170822 -0500
+@@ -0,0 +1,50 @@
++/** \file
++ *
++ *  \brief 6551 ACIA connected to a host serial device.
++ *
++ *  \copyright Copyright 2026 GreenBox
++ *
++ *  \licenseblock This file is part of XRoar, a Dragon/Tandy CoCo emulator.
++ *
++ *  XRoar is free software; you can redistribute it and/or modify it under the
++ *  terms of the GNU General Public License as published by the Free Software
++ *  Foundation, either version 3 of the License, or (at your option) any later
++ *  version.
++ *
++ *  See COPYING.GPL for redistribution conditions.
++ *
++ *  \endlicenseblock
++ *
++ * The working half of a MOS6551, for the Dragon 64's built-in serial port.
++ * Characters take as long as they would at the speed and format the software
++ * has set, and the host port is set to match.  DTR and RTS are passed to the
++ * host port, CTS, DSR and DCD from it.
++ *
++ * Configured by xroar.cfg.serial (-serial-port).  With nothing plugged in
++ * ("none", or no such device), CTS is off, so nothing can be sent.
++ *
++ * Behaviour follows the Rockwell R65C51 datasheet, except that DTR doesn't
++ * disable the transmitter: the Dragon's ROM prints with DTR off.
++ *
++ * Not emulated: 3600 and 7200 baud, which the host can't do.
++ */
++
++#ifndef XROAR_SERIAL_ACIA_H_
++#define XROAR_SERIAL_ACIA_H_
++
++#include <stdbool.h>
++#include <stdint.h>
++
++struct MOS6551;
++struct serial_acia;
++
++// NULL if no serial port is configured
++struct serial_acia *serial_acia_new(struct MOS6551 *acia);
++void serial_acia_free(struct serial_acia *);
++
++// Called by the MOS6551 code after its own reset, and in place of its own
++// register access
++void serial_acia_reset(struct serial_acia *);
++void serial_acia_access(struct serial_acia *, bool RnW, unsigned A, uint8_t *D);
++
++#endif
+--- a/src/xroar.c	2026-12-28 20:14:06.090897510 -0500
++++ b/src/xroar.c	2026-12-28 21:02:37.612425570 -0500
+@@ -3162,7 +3162,7 @@
+ "  -joy-virtual NAME     specify the 'virtual' joystick to cycle [kjoy0]\n"
+ "\n"
+ 
+-" Serial port (CoCo):\n"
++" Serial port (CoCo, Dragon 64):\n"
+ "  -serial-port DEVICE   connect built-in serial port to host serial DEVICE\n"
+ "                        ('none': nothing plugged in)\n"
+ "\n"

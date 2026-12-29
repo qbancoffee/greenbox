@@ -1,0 +1,57 @@
+#!/bin/sh
+# Mount the user's data volume (label GBOXDATA, or COCODATA on sticks made
+# before the project was renamed GreenBox) at /data if present.
+# USB storage enumerates asynchronously, so wait briefly for it, but only
+# if a USB storage device is actually attached.
+[ -d /data ] && mountpoint -q /data && exit 0
+mkdir -p /data
+
+# Sticks and installed disks from before the rename to GreenBox kept their
+# settings in coco.env with COCO_* names. Convert them once, keeping the
+# old file as coco.env.old; profiles are converted in place.
+migrate() {
+	if [ -f /data/coco.env ] && [ ! -f /data/greenbox.env ]; then
+		sed 's/\bCOCO_/GREENBOX_/g; s/COCODATA/GBOXDATA/g; s/coco\.env/greenbox.env/g' \
+			/data/coco.env > /data/greenbox.env.new 2>/dev/null &&
+			mv /data/greenbox.env.new /data/greenbox.env &&
+			mv /data/coco.env /data/coco.env.old
+	fi
+	for f in /data/profiles/*.env; do
+		[ -f "$f" ] && grep -q 'COCO_' "$f" || continue
+		sed 's/\bCOCO_/GREENBOX_/g' "$f" > "$f.new" && mv "$f.new" "$f"
+	done
+	sync
+	return 0
+}
+
+# Single-stick image: the initrd already mounted the boot stick (label
+# GBOXDATA, writable) at /media/boot. Use the same mount for /data.
+BOOTDEV=$(awk '$2 == "/media/boot" { print $1 }' /proc/mounts)
+if [ -n "$BOOTDEV" ] && blkid "$BOOTDEV" 2>/dev/null | grep -q -e 'LABEL="GBOXDATA"' -e 'LABEL="COCODATA"'; then
+	mount --bind /media/boot /data && { migrate; exit 0; }
+fi
+
+find_dev() { findfs LABEL=GBOXDATA 2>/dev/null || findfs LABEL=COCODATA 2>/dev/null; }
+
+DEV=$(find_dev)
+# A USB stick bound to usb-storage may still be scanning its disk; give it
+# up to 3 s. (Kernel arg usb-storage.delay_use=0 keeps this short.)
+if [ -z "$DEV" ] && ls -d /sys/bus/usb/drivers/usb-storage/*:* >/dev/null 2>&1; then
+	i=0
+	while [ -z "$DEV" ] && [ $i -lt 30 ]; do
+		usleep 100000
+		DEV=$(find_dev)
+		i=$((i + 1))
+	done
+fi
+[ -z "$DEV" ] && exit 0
+
+# BusyBox blkid has no -o/-s; pick TYPE="..." out of its output.
+TYPE=$(blkid "$DEV" 2>/dev/null | sed -n 's/.* TYPE="\([^"]*\)".*/\1/p')
+case "$TYPE" in
+vfat|exfat) OPTS="rw,noatime,flush,uid=0,gid=0,umask=022" ;;
+ext4|ext3|ext2) OPTS="rw,noatime,data=journal" ;;
+*) OPTS="ro" ;;
+esac
+mount -t "$TYPE" -o "$OPTS" "$DEV" /data 2>/dev/null || mount -o ro "$DEV" /data
+migrate

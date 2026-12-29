@@ -1,0 +1,797 @@
+#!/bin/sh
+# GreenBox settings menu (text mode, on tty1).
+#
+# Opened by holding SPACE at power-on, by Ctrl+Alt+O while the emulator is
+# running, or from the GRUB menu (greenbox.settings=1). Edits GBOXDATA/greenbox.env,
+# keeping its comments, so the same file can still be edited on any PC.
+# If the stick is read-only (CD boot), changes last until power-off.
+
+export TERM=linux
+ENV_FILE=/data/greenbox.env
+OVERRIDE=/run/greenbox-override.env
+WORK=/run/greenbox-menu.env
+BT="GreenBox settings    (arrows/Enter to choose, Esc to go back)"
+
+. /usr/lib/greenbox/env.sh
+greenbox_load_env
+
+writable() { [ -d /data ] && [ -w /data ] && mountpoint -q /data; }
+
+# Working copy, without CRs; written back in the file's own line endings.
+if [ -f "$ENV_FILE" ]; then
+	tr -d '\r' < "$ENV_FILE" > $WORK
+	grep -q "$(printf '\r')" "$ENV_FILE" && CRLF=1 || CRLF=
+else
+	cp /usr/share/greenbox/greenbox.env $WORK 2>/dev/null || : > $WORK
+	CRLF=1    # new file on a FAT stick: Windows line endings
+fi
+[ -f $OVERRIDE ] && cat $OVERRIDE >> $WORK
+CHANGED=
+
+# fd 3 is the terminal, for dialog's screen: d() is usually called inside
+# $(...), where stdout is the capture pipe that receives the choice.
+exec 3>&1
+d() {
+	dialog --backtitle "$BT" "$@" 2>&1 1>&3
+}
+
+quote() {
+	case "$1" in
+	*[!A-Za-z0-9_./:-]*|"") printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")" ;;
+	*) printf %s "$1" ;;
+	esac
+}
+
+# set_var KEY VALUE: change KEY's active line in the working copy (or
+# append one), leaving comments alone.
+set_var() {
+	key=$1 val=$(quote "$2")
+	if [ "$key" = XROAR_MACHINE ]; then
+		# The file lists every machine as a commented line: enable the
+		# matching one and comment out the others.
+		awk -v m="$2" 'BEGIN { done = 0 }
+			/^XROAR_MACHINE=/ { $0 = "#" $0 }
+			!done && index($0, "#XROAR_MACHINE=" m) == 1 {
+				rest = substr($0, length("#XROAR_MACHINE=" m) + 1)
+				if (rest == "" || rest ~ /^[ \t]/) { $0 = substr($0, 2); done = 1 }
+			}
+			{ print }
+			END { if (!done) print "XROAR_MACHINE=" m }' $WORK > $WORK.tmp && mv $WORK.tmp $WORK
+	elif grep -q "^$key=" $WORK; then
+		# Keep any trailing comment only for simple values.
+		awk -v k="$key" -v v="$val" 'BEGIN { done = 0 }
+			index($0, k "=") == 1 && !done { print k "=" v; done = 1; next }
+			{ print }' $WORK > $WORK.tmp && mv $WORK.tmp $WORK
+	else
+		echo "$key=$val" >> $WORK
+	fi
+	eval "$key=\$2"
+	CHANGED=1
+}
+
+save() {
+	[ -n "$CHANGED" ] || return 0
+	if writable; then
+		if [ -n "$CRLF" ]; then
+			sed 's/$/\r/' $WORK > "$ENV_FILE.new"
+		else
+			cp $WORK "$ENV_FILE.new"
+		fi
+		mv "$ENV_FILE.new" "$ENV_FILE" && sync
+		rm -f $OVERRIDE
+	else
+		# Read-only medium: keep the settings for this session only.
+		cp $WORK $OVERRIDE
+		d --msgbox "The boot medium is read-only, so these settings last only until the PC is switched off." 7 60
+	fi
+}
+
+machine_name() {
+	case "$1" in
+	cocous) echo "CoCo 1, NTSC" ;;
+	coco) echo "CoCo 1, PAL" ;;
+	coco2bus) echo "CoCo 2B, NTSC" ;;
+	coco2b) echo "CoCo 2B, PAL" ;;
+	coco3) echo "CoCo 3, NTSC" ;;
+	coco3h) echo "CoCo 3, NTSC, 6309" ;;
+	coco3p) echo "CoCo 3, PAL" ;;
+	coco3ph) echo "CoCo 3, PAL, 6309" ;;
+	deluxecoco) echo "Deluxe CoCo" ;;
+	dragon32) echo "Dragon 32" ;;
+	dragon64) echo "Dragon 64" ;;
+	tano) echo "Tano Dragon (NTSC)" ;;
+	dragon200e) echo "Dragon 200-E" ;;
+	dragonpro) echo "Dragon Professional" ;;
+	mc10) echo "Tandy MC-10" ;;
+	alice) echo "Matra Alice" ;;
+	*) echo "$1" ;;
+	esac
+}
+
+# --- Profiles --------------------------------------------------------------
+# A profile is a named set of the per-game settings below, kept as a small
+# text file in GBOXDATA/profiles/ (editable on any PC). Volume, graphics and
+# CPU speed belong to the PC and are not part of profiles.
+PROFILE_DIR=/data/profiles
+PROFILE_KEYS="XROAR_MACHINE GREENBOX_DISK0 GREENBOX_DRIVEWIRE GREENBOX_SERIAL GREENBOX_SERIAL_BAUD XROAR_EXTRA_ARGS"
+
+profile_default() {
+	case "$1" in
+	XROAR_MACHINE) echo coco2bus ;;
+	GREENBOX_DRIVEWIRE|GREENBOX_SERIAL) echo off ;;
+	GREENBOX_SERIAL_BAUD) echo 9600 ;;
+	*) echo "" ;;
+	esac
+}
+
+# profile_get NAME KEY: the profile's value (its default if not in the file).
+profile_get() {
+	f="$PROFILE_DIR/$1.env"
+	tr -d '\r' < "$f" > /run/greenbox-profile.tmp 2>/dev/null
+	if grep -q "^$2=" /run/greenbox-profile.tmp; then
+		sh -c '. /run/greenbox-profile.tmp; eval "printf %s \"\${$1}\""' _ "$2"
+	else
+		profile_default "$2"
+	fi
+}
+
+profile_list() {
+	[ -d "$PROFILE_DIR" ] || return 0
+	for f in "$PROFILE_DIR"/*.env; do
+		[ -f "$f" ] || continue
+		n=${f##*/}; echo "${n%.env}"
+	done
+}
+
+# Does the current setup differ from the active profile?
+profile_changed() {
+	[ -n "$GREENBOX_PROFILE" ] && [ -f "$PROFILE_DIR/$GREENBOX_PROFILE.env" ] || return 1
+	for k in $PROFILE_KEYS; do
+		eval "cur=\${$k:-\$(profile_default $k)}"
+		[ "$cur" = "$(profile_get "$GREENBOX_PROFILE" $k)" ] || return 0
+	done
+	return 1
+}
+
+profile_label() {
+	if [ -z "$GREENBOX_PROFILE" ]; then echo "(none)"
+	elif ! [ -f "$PROFILE_DIR/$GREENBOX_PROFILE.env" ]; then echo "(none)"
+	elif profile_changed; then echo "$GREENBOX_PROFILE (changed)"
+	else echo "$GREENBOX_PROFILE"; fi
+}
+
+profile_desc() {
+	m=$(machine_name "$(profile_get "$1" XROAR_MACHINE)")
+	dw=$(profile_get "$1" GREENBOX_DRIVEWIRE); dk=$(profile_get "$1" GREENBOX_DISK0)
+	if [ "$dw" != off ]; then echo "$m, DriveWire"
+	elif [ -n "$dk" ]; then echo "$m, ${dk#disks/}"
+	else echo "$m"; fi
+}
+
+profile_load() {
+	for k in $PROFILE_KEYS; do
+		set_var $k "$(profile_get "$1" $k)"
+	done
+	set_var GREENBOX_PROFILE "$1"
+	if [ -n "$GREENBOX_DISK0" ] && ! [ -f "/data/$GREENBOX_DISK0" ]; then
+		d --msgbox "Note: this profile's disk, $GREENBOX_DISK0, is not on this PC. Import it, or choose another disk." 7 64
+	fi
+	PROFILE_LOADED=1
+}
+
+profile_write() {
+	mkdir -p "$PROFILE_DIR" || return 1
+	{
+		echo "# GreenBox profile \"$1\". Loaded from the settings menu"
+		echo "# (Ctrl+Alt+O, Profile). Same settings as in greenbox.env."
+		for k in $PROFILE_KEYS; do
+			eval "v=\${$k:-\$(profile_default $k)}"
+			echo "$k=$(quote "$v")"
+		done
+	} | sed 's/$/\r/' > "$PROFILE_DIR/$1.env.new" &&
+		mv "$PROFILE_DIR/$1.env.new" "$PROFILE_DIR/$1.env" && sync
+}
+
+profile_new() {
+	writable || { d --msgbox "The storage is read-only here (CD boot): profiles cannot be saved." 6 64; return; }
+	sugg=${GREENBOX_DISK0##*/}; sugg=${sugg%.*}
+	[ -n "$sugg" ] || sugg=$(machine_name "$XROAR_MACHINE" | cut -d, -f1)
+	name=$(d --inputbox "Name for the new profile (letters, digits, spaces):" 8 60 "$sugg") || return
+	name=$(printf %s "$name" | tr -cd 'A-Za-z0-9 ._-' | sed 's/^[ .*]*//; s/[ .]*$//' | cut -c1-40)
+	[ -n "$name" ] || { d --msgbox "No name given. Nothing was saved." 5 50; return; }
+	if [ -f "$PROFILE_DIR/$name.env" ]; then
+		d --defaultno --yesno "A profile called \"$name\" exists. Replace it?" 6 60 || return
+	fi
+	if profile_write "$name"; then
+		set_var GREENBOX_PROFILE "$name"
+		d --msgbox "Saved profile \"$name\"." 5 50
+	else
+		d --msgbox "Could not save the profile." 5 50
+	fi
+}
+
+menu_profiles() {
+	PROFILE_LOADED=
+	choice2=
+	while :; do
+		set --
+		IFS_OLD=$IFS; IFS='
+'
+		for n in $(profile_list); do
+			set -- "$@" "$n" "$(profile_desc "$n")"
+		done
+		IFS=$IFS_OLD
+		count=$(( $# / 2 ))
+		set -- "$@" "*new" "Save the current settings as a new profile"
+		if [ -n "$GREENBOX_PROFILE" ] && [ -f "$PROFILE_DIR/$GREENBOX_PROFILE.env" ] && profile_changed; then
+			set -- "$@" "*update" "Save the current settings into \"$GREENBOX_PROFILE\""
+		fi
+		[ $count -gt 0 ] && set -- "$@" "*delete" "Delete a profile"
+		h=$(( $# / 2 + 8 )); [ $h -gt 22 ] && h=22
+		text="Choose a profile to load it, or save the current settings as one."
+		[ $count -eq 0 ] && text="No profiles yet. Set the computer and disk the way you want, then save them as a profile."
+		sel=$(d --default-item "${choice2:-$GREENBOX_PROFILE}" --menu "$text" $h 72 $((h - 7)) "$@") || return
+		choice2=$sel
+		case "$sel" in
+		"*new") profile_new ;;
+		"*update")
+			profile_write "$GREENBOX_PROFILE" && d --msgbox "Saved into \"$GREENBOX_PROFILE\"." 5 50 ;;
+		"*delete")
+			set --
+			IFS_OLD=$IFS; IFS='
+'
+			for n in $(profile_list); do set -- "$@" "$n" "$(profile_desc "$n")"; done
+			IFS=$IFS_OLD
+			del=$(d --menu "Delete which profile?" 16 72 8 "$@") || continue
+			d --defaultno --yesno "Delete the profile \"$del\"? (Its disk images are kept.)" 6 64 || continue
+			rm -f "$PROFILE_DIR/$del.env"; sync
+			[ "$GREENBOX_PROFILE" = "$del" ] && set_var GREENBOX_PROFILE ""
+			;;
+		*) profile_load "$sel"; return ;;
+		esac
+	done
+}
+
+ROMDIRS="/data/roms /usr/share/xroar/roms"
+
+menu_machine() {
+	set --
+	for entry in \
+		"cocous|CoCo 1, NTSC (USA/Canada)" \
+		"coco|CoCo 1, PAL (UK/Europe/Australia)" \
+		"coco2bus|CoCo 2B, NTSC" \
+		"coco2b|CoCo 2B, PAL" \
+		"coco3|CoCo 3, NTSC" \
+		"coco3h|CoCo 3, NTSC, Hitachi 6309" \
+		"coco3p|CoCo 3, PAL" \
+		"coco3ph|CoCo 3, PAL, Hitachi 6309" \
+		"deluxecoco|Tandy Deluxe CoCo (prototype)" \
+		"dragon32|Dragon 32" \
+		"dragon64|Dragon 64" \
+		"tano|Tano Dragon (NTSC)" \
+		"dragon200e|Dragon 200-E" \
+		"dragonpro|Dragon Professional (Alpha)" \
+		"mc10|Tandy MC-10" \
+		"alice|Matra & Hachette Alice"; do
+		tag=${entry%%|*}; desc=${entry#*|}
+		/usr/sbin/greenbox-roms has "$tag" $ROMDIRS || desc="$desc   (ROM missing)"
+		set -- "$@" "$tag" "$desc"
+	done
+	m=$(d --default-item "$XROAR_MACHINE" --menu "Which computer? Machines marked (ROM missing) need their ROM, named as in roms/README.TXT." 24 70 17 "$@") || return
+	if ! /usr/sbin/greenbox-roms has "$m" $ROMDIRS; then
+		d --defaultno --yesno "The ROM for $(machine_name "$m") was not found, so it will not start. Choose it anyway?" 7 64 || return
+	fi
+	set_var XROAR_MACHINE "$m"
+}
+
+menu_disk() {
+	if ! [ -d /data/disks ]; then
+		d --msgbox "There is no 'disks' folder on the stick. Copy .dsk images into GBOXDATA/disks on any PC." 7 60
+		return
+	fi
+	set -- none "(no disk)"
+	n=0
+	for f in /data/disks/*; do
+		[ -f "$f" ] || continue
+		case "$(echo "$f" | tr A-Z a-z)" in
+		*.dsk|*.vdk|*.jvc|*.dmk|*.os9) ;;
+		*) continue ;;
+		esac
+		b=${f#/data/disks/}
+		set -- "$@" "$b" "$(du -k "$f" | cut -f1) KB"
+		n=$((n + 1))
+	done
+	if [ $n -eq 0 ]; then
+		d --msgbox "No disk images (.dsk .vdk .jvc .dmk .os9) in GBOXDATA/disks." 6 60
+		return
+	fi
+	cur=${GREENBOX_DISK0#disks/}
+	[ -n "$cur" ] || cur=none
+	h=$((n + 8)); [ $h -gt 22 ] && h=22
+	sel=$(d --default-item "$cur" --menu "Disk in drive 0 at start-up:" $h 64 $((h - 7)) "$@") || return
+	if [ "$sel" = none ]; then set_var GREENBOX_DISK0 ""; else set_var GREENBOX_DISK0 "disks/$sel"; fi
+	if [ -n "$GREENBOX_DISK0" ] && greenbox_drivewire_on; then
+		d --msgbox "Note: DriveWire is on, and it replaces the floppy drive. Turn DriveWire off to use this disk." 7 60
+	fi
+}
+
+# pick_port CURRENT TITLE: choose a serial port ("auto" or a device).
+pick_port() {
+	cur=$1 title=$2
+	/usr/sbin/greenbox-serial list > /run/greenbox-ports
+	set -- auto "First USB serial adapter found"
+	seen=
+	while IFS='|' read -r dev desc; do
+		set -- "$@" "$dev" "$desc"
+		[ "$dev" = "$cur" ] && seen=1
+	done < /run/greenbox-ports
+	case $cur in
+	auto|off|"") ;;
+	*) [ -n "$seen" ] || set -- "$@" "$cur" "(not plugged in)" ;;
+	esac
+	d --default-item "$cur" --menu "$title" 15 70 7 "$@"
+}
+
+# Guided serial port test: greenbox-session runs a BASIC program on the
+# emulated computer, which asks the questions; then comes back here.
+menu_serial_test() {
+	cur=${GREENBOX_SERIAL:-off}
+	[ "$cur" = off ] && cur=${GREENBOX_DRIVEWIRE:-off}
+	p=$(pick_port "$cur" "Test: which serial port of this PC?") || return
+	d --title "Serial port test: $(machine_name "$XROAR_MACHINE")" --yes-label "Start" --no-label "Cancel" --yesno "\
+You need another computer with a serial terminal program, connected to this PC with a null-modem cable. Close any DriveWire server there: it holds the port.
+
+The emulated computer runs a BASIC program with 5 short tests. It says how to set the terminal and asks what you see. Allow about 5 minutes.
+
+Ctrl+Alt+O stops the test. The results are saved in serial-test.txt on the stick." 16 70 || return
+	echo "$p" > /run/greenbox-serial-test
+	START_NOW=1
+}
+
+# Serial: what the PC's serial port is, and which one. The speed is up to the
+# program running on the CoCo or Dragon.
+menu_serial() {
+	now=none
+	[ "${GREENBOX_SERIAL:-off}" != off ] && now=direct
+	if greenbox_has_drivewire "$XROAR_MACHINE"; then
+		greenbox_drivewire_on && now=drivewire
+		sel=$(d --default-item "$now" --menu "What is connected to the computer's serial port?" 13 70 4 \
+			direct "Direct serial port: printer, modem, terminal..." \
+			drivewire "DriveWire: disks on another computer" \
+			none "None" \
+			test "Test the serial port (guided)") || return
+	elif greenbox_has_serial "$XROAR_MACHINE"; then
+		sel=$(d --default-item "$now" --menu "What is connected to the computer's serial port?" 12 70 3 \
+			direct "Direct serial port: printer, modem, terminal..." \
+			none "None" \
+			test "Test the serial port (guided)") || return
+	else
+		[ $now = direct ] && now=becker
+		sel=$(d --default-item "$now" --menu "Serial port, for BASIC printing and your own programs:" 11 70 2 \
+			becker "Becker port" \
+			none "None") || return
+	fi
+	case $sel in
+	test) menu_serial_test ;;
+	none)
+		set_var GREENBOX_DRIVEWIRE off
+		set_var GREENBOX_SERIAL off ;;
+	drivewire)
+		p=$(pick_port "${GREENBOX_DRIVEWIRE:-off}" "Serial port for DriveWire. Set the DriveWire server to $(greenbox_drivewire_baud "$XROAR_MACHINE") baud.") || return
+		set_var GREENBOX_SERIAL off
+		set_var GREENBOX_DRIVEWIRE "$p" ;;
+	direct)
+		p=$(pick_port "${GREENBOX_SERIAL:-off}" "Serial port:") || return
+		set_var GREENBOX_DRIVEWIRE off
+		set_var GREENBOX_SERIAL "$p" ;;
+	becker)
+		p=$(pick_port "${GREENBOX_SERIAL:-off}" "Serial port:") || return
+		b=$(d --default-item "${GREENBOX_SERIAL_BAUD:-9600}" --menu "Speed (must match the device):" 18 50 10 \
+			300 "" 600 "" 1200 "" 2400 "" 4800 "" 9600 "" 19200 "" 38400 "" 57600 "" 115200 "") || return
+		set_var GREENBOX_DRIVEWIRE off
+		set_var GREENBOX_SERIAL "$p"
+		set_var GREENBOX_SERIAL_BAUD "$b" ;;
+	esac
+}
+
+kbd_label() {
+	l=${GREENBOX_KBD_LANG:-auto}
+	[ "$l" = auto ] && l="automatic"
+	[ "${GREENBOX_KBD_LAYOUT:-auto}" != auto ] && l="$l, $GREENBOX_KBD_LAYOUT"
+	[ "${GREENBOX_KBD_TRANSLATE:-off}" = on ] && l="$l, translated" || l="$l, by position"
+	echo "$l"
+}
+
+menu_keyboard() {
+	g=$(d --default-item "${GREENBOX_KBD_LANG:-auto}" --menu "Language of this PC's keyboard:" 22 50 15 \
+		auto "Automatic" \
+		us "American English" \
+		gb "British English" \
+		be "Belgian" \
+		br "Brazilian" \
+		fr_CA "Canadian French" \
+		dk "Danish" \
+		nl "Dutch" \
+		dvorak "Dvorak" \
+		fi "Finnish" \
+		fr "French" \
+		de "German" \
+		is "Icelandic" \
+		it "Italian" \
+		jp "Japanese (JIS)" \
+		no "Norwegian" \
+		pl "Polish QWERTY" \
+		pl_QWERTZ "Polish QWERTZ" \
+		es "Spanish" \
+		se "Swedish") || return
+	set_var GREENBOX_KBD_LANG "$g"
+	y=$(d --default-item "${GREENBOX_KBD_LAYOUT:-auto}" --menu "Physical layout of the keyboard (Automatic is right for nearly all):" 13 64 5 \
+		auto "Automatic" \
+		ansi "ANSI (US style: long left Shift, wide Enter)" \
+		iso "ISO (European: short left Shift, tall Enter)" \
+		jis "JIS (Japanese)" \
+		unix "UNIX (Ctrl where Caps Lock is)") || return
+	set_var GREENBOX_KBD_LAYOUT "$y"
+	t=$(d --default-item "${GREENBOX_KBD_TRANSLATE:-off}" --menu "How keys map to the CoCo keyboard:" 11 70 2 \
+		off "By position, like the real CoCo keyboard (for games)" \
+		on "Translated: keys type what is printed on them") || return
+	set_var GREENBOX_KBD_TRANSLATE "$t"
+}
+
+tape_label() {
+	case "${GREENBOX_TAPE:-off}" in
+	on) echo "sound card${GREENBOX_TAPE_CARD:+ $GREENBOX_TAPE_CARD}, input level ${GREENBOX_TAPE_LEVEL:-50}%" ;;
+	*) echo off ;;
+	esac
+}
+
+menu_tape() {
+	t=$(d --default-item "${GREENBOX_TAPE:-off}" --menu "Cassette through the PC's sound card: CLOAD from a cassette player on the line-in/mic input, CSAVE to a recorder on the headphone output (also saved in the tapes folder)." 13 70 2 \
+		off "Off: no cassette connected" \
+		on "On: cassette player/recorder on the sound card") || return
+	set_var GREENBOX_TAPE "$t"
+	[ "$t" = on ] || return
+	set -- main "The main sound card"
+	for c in /proc/asound/card[0-9]*; do
+		[ -d "$c" ] || continue
+		set -- "$@" "$(cat "$c/id")" "$(sed -n 's/^ *[0-9]* \[[^]]*\]: *//p' /proc/asound/cards | sed -n "$(( ${c##*card} + 1 ))p")"
+	done
+	card=$(d --default-item "${GREENBOX_TAPE_CARD:-main}" --menu "Which sound card is the cassette connected to? (A USB audio adapter appears here when plugged in.)" 14 70 6 "$@") || return
+	[ "$card" = main ] && card=
+	set_var GREENBOX_TAPE_CARD "$card"
+	l=$(d --rangebox "Input recording level for CLOAD (lower it if loading fails with a loud player)" 7 70 0 100 "${GREENBOX_TAPE_LEVEL:-50}") &&
+		set_var GREENBOX_TAPE_LEVEL "$l"
+}
+
+menu_volume() {
+	v=$(d --rangebox "Sound volume (left/right arrows, then Enter)" 7 60 0 100 "${GREENBOX_VOLUME:-80}") &&
+		set_var GREENBOX_VOLUME "$v"
+}
+
+sound_label() {
+	case "${GREENBOX_SOUND:-auto}" in
+	auto) echo "automatic${1:+ ($(cat /run/greenbox-sound.out 2>/dev/null))}" ;;
+	*) echo "$GREENBOX_SOUND" ;;
+	esac
+}
+
+menu_sound() {
+	set -- auto "Automatic: speakers/headphones, else the monitor (HDMI)"
+	outs=$(/usr/sbin/greenbox-sound-out list)
+	if [ -n "$outs" ]; then
+		while IFS='|' read -r key kind conn name; do
+			case "$kind" in
+			hdmi) if [ "$conn" = 1 ]; then what="monitor (HDMI/DP), connected"; else what="monitor (HDMI/DP), nothing connected"; fi ;;
+			spdif) what="digital (S/PDIF)" ;;
+			*) what="speakers / headphones / line out" ;;
+			esac
+			set -- "$@" "$key" "$what: $name"
+		done <<EOF
+$outs
+EOF
+	fi
+	s=$(d --default-item "${GREENBOX_SOUND:-auto}" --menu "Where should the sound play? Card,device as ALSA names them. (A USB audio adapter appears here when plugged in.)" 16 76 8 "$@") &&
+		set_var GREENBOX_SOUND "$s"
+}
+
+menu_graphics() {
+	g=$(d --default-item "${GREENBOX_GPU:-auto}" --menu "Graphics rendering:" 10 64 2 \
+		auto "Use the graphics card when it has a driver (normal)" \
+		software "CPU only: try this if the picture is wrong") && set_var GREENBOX_GPU "$g"
+}
+
+menu_import() {
+	if ! writable; then
+		d --msgbox "The CoCo's storage is read-only here (CD boot), so nothing can be imported." 6 70
+		return
+	fi
+	d --yes-label "Continue" --no-label "Cancel" --yesno \
+"Plug in the USB stick with your ROMs and disk images
+(.rom, .dsk, .vdk, .cas, .ccc ...), then choose Continue.
+
+The stick is only read, never changed." 10 64 || return
+	media=
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		media=$(/usr/sbin/greenbox-import media)
+		[ -n "$media" ] && break
+		d --infobox "Looking for the stick..." 3 40
+		sleep 1
+	done
+	if [ -z "$media" ]; then
+		d --msgbox "No USB stick found (FAT, exFAT, NTFS or CD). Check that it is plugged in, then try again." 7 64
+		return
+	fi
+	if [ "$(echo "$media" | wc -l)" -gt 1 ]; then
+		set --
+		IFS_OLD=$IFS; IFS='
+'
+		for line in $media; do
+			dev=${line%%|*}; rest=${line#*|}
+			fs=${rest%%|*}; rest=${rest#*|}
+			label=${rest%%|*}; mb=${rest#*|}
+			set -- "$@" "$dev" "${label:-(no name)}  $fs  $mb MB"
+		done
+		IFS=$IFS_OLD
+		dev=$(d --menu "Import from which drive?" 14 60 6 "$@") || return
+	else
+		dev=${media%%|*}
+	fi
+	d --infobox "Reading $dev ..." 3 40
+	list=$(/usr/sbin/greenbox-import scan "$dev" 2>/run/greenbox-import.err)
+	if [ $? -ne 0 ]; then
+		d --msgbox "Could not read $dev: $(cat /run/greenbox-import.err)" 7 64
+		return
+	fi
+	if [ -z "$list" ]; then
+		/usr/sbin/greenbox-import done
+		d --msgbox "No ROMs or disk images found on $dev (searched 4 folders deep)." 6 64
+		return
+	fi
+	set --
+	n=0
+	IFS_OLD=$IFS; IFS='
+'
+	for line in $list; do
+		num=${line%%|*}; rest=${line#*|}
+		path=${rest%%|*}; rest=${rest#*|}
+		dest=${rest%%|*}; rest=${rest#*|}
+		kb=${rest%%|*}; exists=${rest#*|}
+		note=; [ "$exists" = 1 ] && note="  (replaces)"
+		set -- "$@" "$num" "${path#/run/greenbox-import/}  ${kb} KB -> $dest$note" on
+		n=$((n + 1))
+	done
+	IFS=$IFS_OLD
+	h=$((n + 8)); [ $h -gt 22 ] && h=22
+	sel=$(d --separate-output --checklist "Found $n file(s). Space ticks or unticks, Enter copies the ticked ones:" $h 76 $((h - 7)) "$@") ||
+		{ /usr/sbin/greenbox-import done; return; }
+	if [ -z "$sel" ]; then
+		/usr/sbin/greenbox-import done
+		return
+	fi
+	d --infobox "Copying ..." 3 40
+	result=$(/usr/sbin/greenbox-import copy $sel 2>&1)
+	/usr/sbin/greenbox-import done
+	d --msgbox "Import finished: $result.
+
+You can remove the stick. Imported disks can be chosen under
+\"Drive 0 disk\" in this menu." 9 64
+}
+
+# Save the diagnostic report: on GBOXDATA, or on any USB drive (which may be
+# plugged in now, so a CD boot can save one too).
+menu_log() {
+	where=
+	while :; do
+		set --
+		writable && set -- "$@" data "GBOXDATA (GreenBox's own storage)"
+		IFS_OLD=$IFS; IFS='
+'
+		for line in $(/usr/sbin/greenbox-savelog media); do
+			dev=${line%%|*}; rest=${line#*|}
+			fs=${rest%%|*}; rest=${rest#*|}
+			label=${rest%%|*}; mb=${rest#*|}
+			set -- "$@" "$dev" "USB drive: ${label:-(no name)}  $fs  $mb MB"
+		done
+		IFS=$IFS_OLD
+		text="Where should greenbox-log.txt be saved? (An older one there is replaced.) To use another USB drive, plug it in and choose \"rescan\"."
+		[ $# -eq 0 ] && text="No USB drive found. Plug in a stick formatted as FAT32 or exFAT (any name), then choose \"rescan\"."
+		set -- "$@" rescan "Look for USB drives again"
+		where=$(d --menu "$text" 16 70 6 "$@") || return
+		[ "$where" = rescan ] || break
+		d --infobox "Looking for USB drives..." 3 40
+		sleep 3    # a stick just plugged in needs a moment
+	done
+	d --infobox "Saving greenbox-log.txt ..." 3 40
+	if [ "$where" = data ]; then
+		if /usr/sbin/greenbox-diag > /data/greenbox-log.txt 2>&1 && sync; then
+			d --msgbox "Saved GBOXDATA/greenbox-log.txt" 5 40
+		else
+			d --msgbox "Could not save the log. GBOXDATA may be full." 5 60
+		fi
+	elif err=$(/usr/sbin/greenbox-savelog save "$where" 2>&1); then
+		d --msgbox "Saved greenbox-log.txt on the USB drive ($where). You can remove it now." 6 60
+	else
+		d --msgbox "Could not save the log: $err" 8 64
+	fi
+}
+
+menu_install() {
+	d --infobox "Looking for disks..." 3 40
+	list=$(/usr/sbin/greenbox-install list 2>/dev/null)
+	if [ -z "$list" ]; then
+		d --msgbox "No disk to install to was found (the disk the CoCo is running from is not offered, and disks under 512 MB are too small)." 8 64
+		return
+	fi
+	set --
+	n=0
+	IFS_OLD=$IFS; IFS='
+'
+	for line in $list; do
+		dev=${line%%|*}; rest=${line#*|}
+		mb=${rest%%|*}; rest=${rest#*|}
+		desc=${rest%%|*}; rest=${rest#*|}
+		contents=${rest%%|*}
+		gb=$(( (mb + 512) / 1024 ))
+		set -- "$@" "$dev" "${gb} GB  $desc  [$contents]"
+		n=$((n + 1))
+	done
+	IFS=$IFS_OLD
+	h=$((n + 9)); [ $h -gt 20 ] && h=20
+	dev=$(d --menu "Install the GreenBox onto which disk? Afterwards the PC starts the CoCo without the USB stick." $h 76 $((h - 8)) "$@") || return
+	line=$(echo "$list" | grep "^$dev|")
+	mb=$(echo "$line" | cut -d'|' -f2); desc=$(echo "$line" | cut -d'|' -f3)
+	contents=$(echo "$line" | cut -d'|' -f4); coco=$(echo "$line" | cut -d'|' -f5)
+	gb=$(( (mb + 512) / 1024 ))
+
+	mode=install
+	if [ "$coco" = 1 ]; then
+		mode=$(d --menu "$dev already has the GreenBox." 11 70 2 \
+			update "Update the system only (keep its ROMs, disks, settings)" \
+			install "Erase the disk and install from scratch") || return
+	fi
+	if [ "$mode" = update ]; then
+		roms=; have_roms=
+		for f in /data/roms/*.rom /data/roms/*.ROM; do
+			[ -f "$f" ] && have_roms=1
+		done
+		if [ -n "$have_roms" ]; then
+			d --yesno "Also copy ROMs from this stick that $dev doesn't have yet? (ROMs already on $dev are not replaced.)" 7 64 && roms=--copy-roms
+		fi
+		d --infobox "Updating the CoCo system on $dev ..." 3 50
+		if /usr/sbin/greenbox-install update "$dev" $roms > /run/greenbox-install.log 2>&1; then
+			msg="Updated. The disk's ROMs, disks and settings were kept."
+			if [ -n "$roms" ]; then
+				added=$(sed -n 's/.*added ROM //p' /run/greenbox-install.log | tr '\n' ' ')
+				if [ -n "$added" ]; then
+					msg="$msg
+
+New ROMs copied: $added"
+				else
+					msg="$msg
+
+No new ROMs: the disk already has all of the stick's ROMs."
+				fi
+			fi
+			d --msgbox "$msg" 12 70
+		else
+			d --title "Update failed" --msgbox "$(tail -n 5 /run/greenbox-install.log)" 10 70
+		fi
+		return
+	fi
+
+	d --defaultno --title "WARNING: everything on this disk will be erased" --yesno \
+"Disk:      $dev, $gb GB, $desc
+Contains:  $contents
+
+ALL FILES ON THIS DISK WILL BE PERMANENTLY ERASED,
+including any Windows or Linux installation on it.
+The whole disk becomes the GreenBox.
+
+Continue?" 15 76 || return
+	word=$(d --inputbox "To confirm, type ERASE (in capitals) and press Enter:" 8 60) || return
+	[ "$word" = ERASE ] || { d --msgbox "Not confirmed. Nothing was changed." 5 50; return; }
+
+	copy=
+	if mountpoint -q /data && { [ -d /data/roms ] || [ -d /data/disks ]; }; then
+		d --yesno "Copy your ROMs, disks, profiles and settings from the stick onto the disk?" 6 70 && copy=--copy-data
+	fi
+	d --infobox "Installing onto $dev ... this takes a minute. Do not switch off." 3 70
+	if /usr/sbin/greenbox-install install "$dev" $copy > /run/greenbox-install.log 2>&1; then
+		if d --yes-label "Restart now" --no-label "Later" --yesno \
+"Installed.
+
+Remove the USB stick, then restart.
+If the PC still starts something else, choose the
+disk ($desc) in its boot menu or BIOS setup." 11 76; then
+			clear; reboot; sleep 30
+		fi
+	else
+		d --title "Installation failed" --msgbox "$(tail -n 6 /run/greenbox-install.log)" 12 76
+	fi
+}
+
+disk_label() {
+	if greenbox_drivewire_on; then echo "(DriveWire on)"
+	elif [ -n "$GREENBOX_DISK0" ]; then echo "${GREENBOX_DISK0#disks/}"
+	else echo "(none)"; fi
+}
+
+serial_label() {
+	if ! greenbox_has_serial "$XROAR_MACHINE"; then
+		if [ "${GREENBOX_SERIAL:-off}" != off ]; then
+			echo "Becker port, ${GREENBOX_SERIAL#/dev/}, ${GREENBOX_SERIAL_BAUD:-9600} baud"
+		else echo none; fi
+	elif greenbox_drivewire_on; then
+		echo "DriveWire, ${GREENBOX_DRIVEWIRE#/dev/}"
+	elif [ "${GREENBOX_SERIAL:-off}" != off ]; then
+		echo "direct serial port, ${GREENBOX_SERIAL#/dev/}"
+	else echo none; fi
+}
+
+START_NOW=
+clear
+# The emulator stopped with an error last time (see greenbox-session): say so.
+if [ -f /run/greenbox-crash ]; then
+	d --title "The emulator stopped" --msgbox "$(cat /run/greenbox-crash)" 14 72
+	rm -f /run/greenbox-crash
+	choice=machine
+elif [ -f /run/greenbox-serial-test.result ]; then
+	d --title "Serial port test" --msgbox "$(cat /run/greenbox-serial-test.result)" 20 76
+	rm -f /run/greenbox-serial-test.result
+	choice=serial
+else
+	choice=start
+fi
+while :; do
+	choice=$(d --default-item "$choice" --cancel-label "Start" --ok-label "Select" \
+		--menu "Choose a setting to change, then 'Save and start'." 24 70 16 \
+		start "Save and start the machine" \
+		profile "Profile:       $(profile_label)" \
+		machine "Computer:      $(machine_name "$XROAR_MACHINE")" \
+		disk "Drive 0 disk:  $(disk_label)" \
+		serial "Serial:        $(serial_label)" \
+		tape "Cassette:      $(tape_label)" \
+		keyboard "Keyboard:      $(kbd_label)" \
+		volume "Volume:        ${GREENBOX_VOLUME:-80}%" \
+		sound "Sound output:  $(sound_label now)" \
+		graphics "Graphics:      ${GREENBOX_GPU:-auto}" \
+		import "Import ROMs and disks from a USB stick" \
+		install "Install onto this PC's disk (no USB stick needed)" \
+		log "Save a diagnostic log (choose where)" \
+		shell "Maintenance shell" \
+		reboot "Restart the PC" \
+		poweroff "Switch off the PC") || choice=start
+	case $choice in
+	start) break ;;
+	profile) menu_profiles; [ -n "$PROFILE_LOADED" ] && choice=start ;;
+	machine) menu_machine ;;
+	tape) menu_tape ;;
+	keyboard) menu_keyboard ;;
+	disk) menu_disk ;;
+	serial) menu_serial; [ -n "$START_NOW" ] && break ;;
+	volume) menu_volume ;;
+	sound) menu_sound ;;
+	graphics) menu_graphics ;;
+	install) save; menu_install ;;
+	import) menu_import ;;
+	log) menu_log ;;
+	shell)
+		save; clear
+		echo "Maintenance shell. Type 'exit' to go back to the menu."
+		echo "Settings file: $ENV_FILE (edit with: vi $ENV_FILE)"
+		/bin/cttyhack /bin/sh -l
+		# The file may have been edited in the shell: start again from it,
+		# so the menu's copy does not overwrite the edit.
+		if [ -f "$ENV_FILE" ]; then
+			tr -d '\r' < "$ENV_FILE" > $WORK
+			grep -q "$(printf '\r')" "$ENV_FILE" && CRLF=1 || CRLF=
+			greenbox_load_env
+			CHANGED=
+		fi
+		;;
+	reboot) save; clear; reboot; sleep 30 ;;
+	poweroff) save; clear; poweroff; sleep 30 ;;
+	esac
+done
+save
+clear

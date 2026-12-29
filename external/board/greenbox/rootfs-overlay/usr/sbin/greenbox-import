@@ -1,0 +1,112 @@
+#!/bin/sh
+# greenbox-import: copy ROMs and disk images from a USB stick (or CD) into the
+# CoCo's own storage (/data). The settings menu drives this.
+#
+#   greenbox-import media
+#       Mountable sources, one per line: DEV|FS|LABEL|SIZE_MB
+#       (never the disk the system runs from, nor anything mounted)
+#   greenbox-import scan DEV
+#       Mount DEV read-only at /run/greenbox-import and list importable files:
+#       N|PATH|DEST|SIZE_KB|EXISTS   (DEST roms or disks; EXISTS 1 = replaces)
+#   greenbox-import copy N...
+#       Copy the listed files (numbers from the last scan) into /data.
+#   greenbox-import done
+#       Unmount the source.
+#
+# Sources are only ever mounted read-only, and only as FAT, exFAT, NTFS or
+# ISO 9660 (a read-only ext4 mount can still replay its journal).
+
+MNT=/run/greenbox-import
+LIST=/run/greenbox-import.list
+
+boot_disk() {
+	dev=$(awk '$2 == "/media/boot" { print $1 }' /proc/mounts)
+	[ -n "$dev" ] || return 0
+	d=${dev#/dev/}
+	if [ -e "/sys/class/block/$d/partition" ]; then
+		basename "$(dirname "$(readlink -f "/sys/class/block/$d")")"
+	else
+		echo "$d"
+	fi
+}
+
+# Disk a block device belongs to (itself for a whole disk).
+disk_of() {
+	if [ -e "/sys/class/block/$1/partition" ]; then
+		basename "$(dirname "$(readlink -f "/sys/class/block/$1")")"
+	else
+		echo "$1"
+	fi
+}
+
+cmd_media() {
+	bd=$(boot_disk)
+	for d in $(sed -n 's/^ *[0-9]\+ \+[0-9]\+ \+[0-9]\+ \+\([a-z].*\)$/\1/p' /proc/partitions); do
+		case "$d" in loop*|ram*|zram*|mmcblk*boot*|mmcblk*rpmb) continue ;; esac
+		[ "$(disk_of "$d")" = "$bd" ] && continue
+		grep -q "^/dev/$d " /proc/mounts && continue
+		info=$(blkid "/dev/$d" 2>/dev/null)
+		fs=$(echo "$info" | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p')
+		case "$fs" in vfat|exfat|ntfs|iso9660) ;; *) continue ;; esac
+		label=$(echo "$info" | sed -n 's/.*LABEL="\([^"]*\)".*/\1/p')
+		mb=$(( $(cat /sys/class/block/$d/size) / 2048 ))
+		echo "$d|$fs|$label|$mb"
+	done
+}
+
+cmd_scan() {
+	d=$1
+	umount "$MNT" 2>/dev/null
+	mkdir -p "$MNT"
+	fs=$(blkid "/dev/$d" 2>/dev/null | sed -n 's/.*TYPE="\([^"]*\)".*/\1/p')
+	case "$fs" in
+	vfat) mount -t vfat -o ro,utf8 "/dev/$d" "$MNT" ;;
+	exfat) mount -t exfat -o ro "/dev/$d" "$MNT" ;;
+	ntfs) mount -t ntfs3 -o ro "/dev/$d" "$MNT" ;;
+	iso9660) mount -t iso9660 -o ro "/dev/$d" "$MNT" ;;
+	*) false ;;
+	esac || { echo "greenbox-import: cannot mount /dev/$d" >&2; exit 1; }
+	n=0
+	: > $LIST
+	# Up to 4 folder levels deep; skip the CoCo system files of a CoCo stick.
+	find "$MNT" -maxdepth 4 -type f 2>/dev/null | grep -v -e "^$MNT/boot/" -e "^$MNT/EFI/" | sort |
+	while IFS= read -r f; do
+		lower=$(echo "$f" | tr A-Z a-z)
+		case "$lower" in
+		*/roms/*|*.rom) dest=roms ;;
+		*.dsk|*.vdk|*.jvc|*.dmk|*.os9|*.vhd|*.cas|*.wav|*.ccc|*.pak|*.bin) dest=disks ;;
+		*) continue ;;
+		esac
+		case "${f##*/}" in README.TXT|readme.txt|.*) continue ;; esac
+		n=$((n + 1))
+		kb=$(( ($(wc -c < "$f") + 1023) / 1024 ))
+		exists=0; [ -e "/data/$dest/${f##*/}" ] && exists=1
+		echo "$n|$f|$dest|$kb|$exists" | tee -a $LIST
+	done
+}
+
+cmd_copy() {
+	mountpoint -q /data && [ -w /data ] || { echo "greenbox-import: /data is not writable" >&2; exit 1; }
+	mkdir -p /data/roms /data/disks
+	ok=0; fail=0
+	for want in "$@"; do
+		line=$(grep "^$want|" $LIST) || continue
+		f=$(echo "$line" | cut -d'|' -f2); dest=$(echo "$line" | cut -d'|' -f3)
+		if cp "$f" "/data/$dest/${f##*/}.part" && mv "/data/$dest/${f##*/}.part" "/data/$dest/${f##*/}"; then
+			ok=$((ok + 1))
+		else
+			rm -f "/data/$dest/${f##*/}.part"; fail=$((fail + 1))
+		fi
+	done
+	sync
+	echo "$ok copied${fail:+, $fail failed}" | sed 's/, 0 failed//'
+	[ $fail -eq 0 ]
+}
+
+case "$1" in
+media) cmd_media ;;
+scan) cmd_scan "$2" ;;
+copy) shift; cmd_copy "$@" ;;
+done) umount "$MNT" 2>/dev/null; rm -f $LIST; true ;;
+*) echo "usage: greenbox-import media | scan DEV | copy N... | done" >&2; exit 2 ;;
+esac

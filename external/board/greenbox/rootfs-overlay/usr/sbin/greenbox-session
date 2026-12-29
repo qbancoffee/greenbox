@@ -1,0 +1,277 @@
+#!/bin/sh
+# Runs on tty1: start the Color Computer emulator full-screen, or the
+# maintenance shell when booted with greenbox.maint=1.
+
+# Boot-time measurement: kernel uptime when the session starts and when the
+# emulator is launched (see docs/measurements.md).
+[ -f /run/greenbox-boot-time ] || echo "session $(cut -d' ' -f1 /proc/uptime)" > /run/greenbox-boot-time
+
+CMDLINE=$(cat /proc/cmdline)
+case " $CMDLINE " in
+*" greenbox.maint=1 "*)
+	clear
+	/usr/sbin/greenbox-mount-data
+	echo "GreenBox - maintenance shell. The USB stick is mounted at /data."
+	echo "Type 'greenbox-diag | less' for hardware details, 'reboot' or 'poweroff' when done."
+	exec /bin/cttyhack /bin/sh -l
+	;;
+esac
+
+/usr/sbin/greenbox-mount-data
+
+# Settings: defaults, then /etc/greenbox.env, then GBOXDATA/greenbox.env.
+. /usr/lib/greenbox/env.sh
+greenbox_load_env
+
+# Background helpers run in their own session (setsid): this script is the
+# session leader on tty1, and when it exits (each time the emulator stops)
+# the kernel hangs up everything else still attached to tty1.
+# Settings hot key (Ctrl+Alt+O) watcher; restarted if it is not running.
+# (BusyBox "kill -0 ''" succeeds, so check for an empty pid first.)
+HOTKEY_PID=$(cat /run/greenbox-hotkey.pid 2>/dev/null)
+if [ -z "$HOTKEY_PID" ] || ! kill -0 "$HOTKEY_PID" 2>/dev/null; then
+	setsid /usr/sbin/greenbox-hotkey </dev/null >/dev/null 2>&1 &
+fi
+
+# Settings menu: after Ctrl+Alt+O, or at power-on when SPACE is held (or
+# the GRUB "Settings" entry was chosen).
+MENU=
+if [ -e /run/greenbox-menu-request ]; then
+	rm -f /run/greenbox-menu-request
+	MENU=1
+elif ! [ -e /run/greenbox-poweron-checked ]; then
+	touch /run/greenbox-poweron-checked
+	case " $CMDLINE " in *" greenbox.settings=1 "*) MENU=1 ;; esac
+	/usr/sbin/greenbox-keys held -v 2>/run/greenbox-poweron-key.log && MENU=1
+fi
+if [ -n "$MENU" ]; then
+	printf '\033[?25h' > /dev/tty1
+	/usr/sbin/greenbox-keys wait-release
+	/usr/sbin/greenbox-menu
+	greenbox_load_env
+fi
+
+# Guided serial port test, asked for in the menu: for this run only, a bare
+# machine with the test program and the chosen port.
+SERIAL_TEST=
+if [ -s /run/greenbox-serial-test ]; then
+	SERIAL_TEST=$(cat /run/greenbox-serial-test)
+	rm -f /run/greenbox-serial-test
+	GREENBOX_SERIAL=$SERIAL_TEST
+	GREENBOX_DRIVEWIRE=off GREENBOX_TAPE=off GREENBOX_DISK0= XROAR_EXTRA_ARGS=
+fi
+
+export HOME=/run/greenbox-home
+mkdir -p "$HOME"
+[ -d /data ] && [ -w /data ] && HOME=/data
+# GREENBOX_GPU=software: render with llvmpipe even if a hardware driver exists
+# (escape hatch for a misbehaving GPU driver).
+if [ "${GREENBOX_GPU:-auto}" = software ]; then
+	export GBM_ALWAYS_SOFTWARE=1 LIBGL_ALWAYS_SOFTWARE=1
+fi
+
+# CPU speed governor (GREENBOX_CPU; the kernel default is performance).
+if [ -n "$GREENBOX_CPU" ]; then
+	for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
+		echo "$GREENBOX_CPU" > "$g" 2>/dev/null
+	done
+fi
+
+# On Intel PCs the sound card waits for the graphics driver (i915/xe,
+# modules loaded by udev) before it appears. If the PC has an HD-audio
+# controller but no sound card yet, give it up to 5 s.
+if grep -qs '^0x0403' /sys/bus/pci/devices/*/class && ! ls /proc/asound/card[0-9]* >/dev/null 2>&1; then
+	n=0
+	while [ $n -lt 50 ] && ! ls /proc/asound/card[0-9]* >/dev/null 2>&1; do
+		sleep 0.1; n=$((n + 1))
+	done
+fi
+
+# Unmute the sound card(s); GREENBOX_VOLUME in greenbox.env sets the level. The
+# settings are shell variables here, not exported: pass them on.
+GREENBOX_VOLUME="$GREENBOX_VOLUME" GREENBOX_SOUND="$GREENBOX_SOUND" \
+	GREENBOX_TAPE="$GREENBOX_TAPE" GREENBOX_TAPE_CARD="$GREENBOX_TAPE_CARD" \
+	GREENBOX_TAPE_LEVEL="$GREENBOX_TAPE_LEVEL" /usr/sbin/greenbox-audio
+
+# Disk in drive 0 at start-up (GREENBOX_DISK0, relative to the stick).
+# (Positional parameters, so file names with spaces survive.)
+set --
+if [ -n "$GREENBOX_DISK0" ] && [ -f "/data/$GREENBOX_DISK0" ]; then
+	set -- -load-fd0 "/data/$GREENBOX_DISK0"
+fi
+
+# The machine's usual disk cartridge: machine-cart if the machine names
+# one, else by architecture (empty if it has none).
+default_cart() {
+	XROAR_CONF_PATH=/data:/etc/xroar $XROAR -machine "$XROAR_MACHINE" -config-print-all 2>/dev/null |
+		awk -v m="$XROAR_MACHINE" '
+			$1 == "machine" { cur = $2; next }
+			cur != m { next }
+			$1 == "machine-cart" { cart = $2 }
+			$1 == "machine-arch" { arch = $2 }
+			END {
+				if (cart == "") {
+					if (arch == "coco" || arch == "coco3" || arch == "deluxecoco") cart = "rsdos"
+					else if (arch == "dragon32" || arch == "dragon64") cart = "dragondos"
+				}
+				print cart
+			}'
+}
+
+# The PC's serial port. On a CoCo or Dragon 64 it is the machine's own, for
+# DriveWire (GREENBOX_DRIVEWIRE, with HDB-DOS in the cartridge slot) or
+# anything else (GREENBOX_SERIAL). DriveWire wins if greenbox.env has both.
+SERIAL_ARGS=
+SERIAL_CART=
+PRELOAD=
+if greenbox_has_serial "$XROAR_MACHINE"; then
+	if greenbox_drivewire_on; then
+		SERIAL_ARGS=$(/usr/sbin/greenbox-serial direct "$GREENBOX_DRIVEWIRE")
+		SERIAL_CART=1
+		case $XROAR_MACHINE in dragon64|tano) cart=dragondos ;; *) cart=rsdos ;; esac
+		set -- "$@" -cart $cart -cart-rom "$(greenbox_drivewire_rom "$XROAR_MACHINE")"
+	elif [ "${GREENBOX_SERIAL:-off}" != off ]; then
+		SERIAL_ARGS=$(/usr/sbin/greenbox-serial direct "$GREENBOX_SERIAL")
+	else
+		# Nothing plugged in: printing waits, like a real one.
+		/usr/sbin/greenbox-serial stop
+		SERIAL_ARGS="-serial-port none"
+	fi
+elif [ "${GREENBOX_SERIAL:-off}" != off ]; then
+	# The other computers: the Becker port and BASIC printing.
+	SERIAL_ARGS=$(/usr/sbin/greenbox-serial becker "$GREENBOX_SERIAL" "${GREENBOX_SERIAL_BAUD:-9600}")
+	if [ -n "$SERIAL_ARGS" ]; then
+		# Two-way: the Becker port, added to the usual disk cartridge.
+		cart=$(default_cart)
+		if [ -n "$cart" ]; then
+			set -- "$@" -cart "$cart" -cart-becker
+			SERIAL_CART=1
+		fi
+		# Printing from BASIC.
+		set -- "$@" -lp-pipe "/usr/sbin/greenbox-serial print"
+		[ -e /usr/lib/libgreenbox-print.so ] && PRELOAD=/usr/lib/libgreenbox-print.so
+	fi
+else
+	/usr/sbin/greenbox-serial stop
+fi
+: > /run/greenbox-serial.decided	# greenbox-getty may look now
+
+export SDL_VIDEODRIVER=kmsdrm
+export SDL_AUDIODRIVER=alsa
+export XROAR_CONF_PATH=/data:/etc/xroar
+
+has_roms() {
+	local IFS=:
+	for d in $ROMPATH; do
+		for f in "$d"/*.rom "$d"/*.ROM; do
+			[ -f "$f" ] && return 0
+		done
+	done
+	return 1
+}
+
+if ! has_roms; then
+	clear
+	cat <<'MSG'
+
+  No Color Computer ROM images were found.
+
+  ROMs are copyrighted and are not included. To add your own, plug this
+  USB stick into any PC and copy them into its "roms" folder (or onto a
+  second stick labelled GBOXDATA, in a folder named "roms"):
+
+      GBOXDATA/roms/bas13.rom      Color BASIC 1.3
+      GBOXDATA/roms/extbas11.rom   Extended Color BASIC 1.1
+      GBOXDATA/roms/disk11.rom     Disk Extended Color BASIC 1.1
+      GBOXDATA/roms/coco3.rom      CoCo 3 Super Extended BASIC
+
+  or place them in roms/ in the source tree before building.
+
+  Starting the emulator anyway in 10 seconds...
+MSG
+	sleep 10
+fi
+
+# Hide the text console entirely while the emulator owns the display.
+printf '\033[?25l\033[2J' > /dev/tty1
+
+grep -q '^xroar' /run/greenbox-boot-time || echo "xroar $(cut -d' ' -f1 /proc/uptime)" >> /run/greenbox-boot-time
+# Save a diagnostic report onto the stick (GBOXDATA/greenbox-log.txt) 15 s
+# after the emulator starts, so a machine that shows a blank screen can
+# be diagnosed by reading the stick on another PC. Once per boot.
+if [ -d /data ] && [ -w /data ] && [ ! -e /run/greenbox-diag-saved ]; then
+	touch /run/greenbox-diag-saved
+	setsid sh -c 'sleep 15; /usr/sbin/greenbox-diag > /data/greenbox-log.txt 2>&1; sync' </dev/null >/dev/null 2>&1 &
+fi
+# Cassette through the sound card (GREENBOX_TAPE=on): libgreenbox-tape, loaded
+# into XRoar, turns these two tape file names into the sound card's input
+# (CLOAD) and output (CSAVE). XRoar itself is unchanged.
+if [ "${GREENBOX_TAPE:-off}" = on ] && [ -e /usr/lib/libgreenbox-tape.so ]; then
+	mkdir -p /run/greenbox-tape
+	export GREENBOX_TAPE_IN=/run/greenbox-tape/in.wav GREENBOX_TAPE_OUT=/run/greenbox-tape/out.wav
+	export GREENBOX_TAPE_LOG=/run/greenbox-tape.log
+	if [ -n "$GREENBOX_TAPE_CARD" ]; then
+		export GREENBOX_TAPE_IN_DEV="default:CARD=$GREENBOX_TAPE_CARD" GREENBOX_TAPE_OUT_DEV="default:CARD=$GREENBOX_TAPE_CARD"
+	fi
+	# CSAVE is also kept as a WAV file: tapes/csave-NNN.wav (created on
+	# the first CSAVE of this run).
+	if [ -d /data ] && [ -w /data ]; then
+		mkdir -p /data/tapes
+		i=1
+		while [ -e "$(printf '/data/tapes/csave-%03d.wav' $i)" ]; do i=$((i + 1)); done
+		export GREENBOX_TAPE_SAVE=$(printf '/data/tapes/csave-%03d.wav' $i)
+	fi
+	set -- "$@" -load-tape "$GREENBOX_TAPE_IN" -tape-write "$GREENBOX_TAPE_OUT" -tape-ao-rate 44100 -no-tape-fast
+	# XRoar leaves out the disk controller when a tape is given at start-up
+	# (unless a cartridge is named), so name the machine's usual one
+	# (DriveWire and the Becker port have done so already).
+	if [ -z "$SERIAL_CART" ]; then
+		cart=$(default_cart)
+		[ -n "$cart" ] && set -- "$@" -cart "$cart"
+	fi
+	PRELOAD=/usr/lib/libgreenbox-tape.so${PRELOAD:+:$PRELOAD}
+fi
+
+# PC keyboard: language, physical layout, and whether keys type the
+# character printed on them (translate) or act by position.
+[ -n "$GREENBOX_KBD_LANG" ] && [ "$GREENBOX_KBD_LANG" != auto ] && set -- "$@" -kbd-lang "$GREENBOX_KBD_LANG"
+[ -n "$GREENBOX_KBD_LAYOUT" ] && [ "$GREENBOX_KBD_LAYOUT" != auto ] && set -- "$@" -kbd-layout "$GREENBOX_KBD_LAYOUT"
+[ "$GREENBOX_KBD_TRANSLATE" = on ] && set -- "$@" -kbd-translate
+
+if [ -n "$SERIAL_TEST" ]; then
+	set -- "$@" $(/usr/sbin/greenbox-serial-test start "$XROAR_MACHINE")
+fi
+
+# /usr/share/greenbox/roms: free ROMs built into the system (HDB-DOS). Last,
+# so the user's own copies win; not in ROMPATH, which has_roms checks for
+# the user's BASIC ROMs.
+[ -n "$PRELOAD" ] && export LD_PRELOAD="$PRELOAD"
+$XROAR -fs -machine "$XROAR_MACHINE" -rompath "$ROMPATH:/usr/share/greenbox/roms" $SERIAL_ARGS "$@" $XROAR_EXTRA_ARGS \
+	>/run/xroar.log 2>&1
+STATUS=$?
+
+if [ -n "$SERIAL_TEST" ]; then
+	# Stopped by the test itself when done, so not a crash.
+	/usr/sbin/greenbox-serial-test report "$XROAR_MACHINE" "$SERIAL_TEST" && STATUS=0
+	[ $STATUS -eq 143 ] && STATUS=0		# Ctrl+Alt+O before the first result
+	touch /run/greenbox-menu-request
+fi
+
+# The emulator stopped with an error (crash, missing ROM, bad option):
+# open the settings menu next time round, saying what happened, rather than
+# restarting the same thing in a loop.
+if [ $STATUS -ne 0 ] && { [ -n "$SERIAL_TEST" ] || ! [ -e /run/greenbox-menu-request ]; }; then
+	case $STATUS in
+	139) why="it crashed (segmentation fault)" ;;
+	134) why="it crashed (abort)" ;;
+	*) why="exit code $STATUS" ;;
+	esac
+	{
+		echo "The emulator stopped (computer: $XROAR_MACHINE): $why."
+		echo
+		echo "Choose another computer, or check that its ROMs are in the roms folder. Last lines of its log:"
+		echo
+		grep -v -e crclist -e "^pci id" -e "kmsro" /run/xroar.log | tail -n 4
+	} > /run/greenbox-crash
+	touch /run/greenbox-menu-request
+fi

@@ -1,0 +1,41 @@
+#!/bin/sh
+# greenbox-roms has MACHINE DIR...
+#   Exit 0 if MACHINE's main ROM is in one of DIRS under a file name XRoar
+#   looks for (its built-in ROM lists; extensions .rom .dgn .ccc).
+#   Used by the settings menu to mark machines "ROM missing".
+
+have() {
+	n=$1; shift
+	for dir in "$@"; do
+		for ext in rom ROM dgn DGN ccc CCC; do
+			[ -f "$dir/$n.$ext" ] && return 0
+		done
+	done
+	return 1
+}
+
+cmd_has() {
+	m=$1; shift
+	case "$m" in
+	cocous|coco|coco2b|coco2bus) names="bas13 bas12 bas11 bas10" ;;
+	deluxecoco) names="adv070_u24 deluxe" ;;
+	coco3|coco3h) names="coco3" ;;
+	coco3p|coco3ph) names="coco3p" ;;
+	dragon32) names="d32 dragon32 d32rom dragon" ;;
+	dragon64|tano|dragonx8) names="d64_1 d64rom1 dragrom dragon" ;;
+	dragon200e) names="d200e_1 d200e_rom1 d64_1 d64rom1 dragrom dragon" ;;
+	dragonpro) names="alpha-boot-v1.0 alpha_bt_10 alpha-boot-v0.4 alpha_bt_04" ;;
+	mc10) names="mc10" ;;
+	alice) names="alice" ;;
+	*) return 0 ;;
+	esac
+	for n in $names; do
+		have "$n" "$@" && return 0
+	done
+	return 1
+}
+
+case "$1" in
+has) shift; cmd_has "$@" ;;
+*) echo "usage: greenbox-roms has MACHINE DIR..." >&2; exit 2 ;;
+esac

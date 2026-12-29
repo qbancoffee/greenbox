@@ -1,0 +1,237 @@
+=======================================================================
+  TESTING GREENBOX IN QEMU
+=======================================================================
+
+QEMU is a PC emulator. It lets you boot the GreenBox in a window
+on your Ubuntu PC, exactly as a real PC would boot the USB stick. You
+don't need a spare PC and you don't need to write any USB sticks.
+
+All commands are run from the project folder:
+
+    cd greenbox      # the folder git clone created
+
+
+-----------------------------------------------------------------------
+1. ONE-TIME SETUP
+-----------------------------------------------------------------------
+
+    sudo apt install qemu-system-x86 qemu-system-gui ovmf mtools
+
+  * qemu-system-x86   the PC emulator
+  * qemu-system-gui   lets QEMU open a window (without it you get
+                      "QEMU has no window backend installed")
+  * ovmf              UEFI firmware, to test like a modern PC
+  * mtools            copy files into the stick image without mounting it
+
+Speed: QEMU uses your CPU's virtualisation (KVM) if it can. Check with:
+
+    ls -l /dev/kvm && groups | grep -q kvm && echo "KVM OK"
+
+If that doesn't say "KVM OK", run  sudo usermod -aG kvm $USER , then
+log out and back in. Without KVM it still works, just slower.
+
+Build the images first, if you haven't already:
+
+    make
+
+
+-----------------------------------------------------------------------
+2. BOOT IT
+-----------------------------------------------------------------------
+
+    make qemu-stick
+
+This boots the single-USB-stick image on a simulated modern (UEFI) PC.
+A window opens. After a couple of seconds you see either:
+
+  * a "No Color Computer ROM images were found" message, then after
+    10 seconds a screen of "@" characters and coloured blocks. That is
+    normal: a CoCo with no BASIC ROM. Add ROMs in step 3.
+  * or, once ROMs are added, the CoCo start-up screen:
+        EXTENDED COLOR BASIC 1.1 ...  OK
+
+To stop: close the window.
+
+Other ways to boot (useful for checking that every boot path works):
+
+    scripts/run-qemu.sh stick-efi    USB stick image, UEFI PC  (= make qemu-stick)
+    scripts/run-qemu.sh stick-bios   USB stick image, old BIOS PC
+    make qemu                        CD-ROM (ISO), old BIOS PC
+    make qemu-efi                    CD-ROM (ISO), UEFI PC
+    scripts/run-qemu.sh usb-efi      ISO written to a stick, UEFI PC
+    scripts/run-qemu.sh usb-bios     ISO written to a stick, BIOS PC
+
+The "stick" modes boot a WORKING COPY of the USB image:
+
+    build/qemu-stick.img
+
+Anything you add to it (ROMs, disks, settings) stays there between
+runs. After a new "make", the system part is refreshed automatically and
+your roms/, disks/, greenbox.env and xroar.conf are carried over. To start
+over completely:
+
+    rm build/qemu-stick.img
+
+
+-----------------------------------------------------------------------
+3. ADD YOUR ROMS
+-----------------------------------------------------------------------
+
+Copy your ROM files into the roms folder of the working copy. The
+"@@1M" tells mtools where the GBOXDATA partition starts inside the image.
+Type it exactly like this.
+
+    mcopy -i build/qemu-stick.img@@1M /path/to/bas13.rom    ::/roms/
+    mcopy -i build/qemu-stick.img@@1M /path/to/extbas11.rom ::/roms/
+    mcopy -i build/qemu-stick.img@@1M /path/to/coco3.rom    ::/roms/
+
+or all at once:
+
+    mcopy -i build/qemu-stick.img@@1M /path/to/roms/*.rom ::/roms/
+
+The file names must be exactly as listed in QUICKSTART.txt, step 3
+(bas13.rom, extbas11.rom, disk11.rom, coco3.rom, coco3p.rom).
+
+Check what's there:
+
+    mdir -i build/qemu-stick.img@@1M ::/roms
+
+Note: if build/qemu-stick.img doesn't exist yet, run "make qemu-stick"
+once (and close it) to create it.
+
+Then boot again:  make qemu-stick
+
+
+-----------------------------------------------------------------------
+4. CHOOSE THE TYPE OF COCO
+-----------------------------------------------------------------------
+
+Copy the settings file out, edit it, and copy it back:
+
+    mcopy -o -i build/qemu-stick.img@@1M ::/greenbox.env greenbox.env
+    nano greenbox.env
+    mcopy -o -i build/qemu-stick.img@@1M greenbox.env ::/greenbox.env
+
+In nano, put a # in front of the active XROAR_MACHINE line and remove
+the # in front of the one you want (e.g. coco3). Ctrl+O, Enter saves;
+Ctrl+X exits. Then boot again with  make qemu-stick .
+
+The model list is in QUICKSTART.txt, step 4.
+
+
+-----------------------------------------------------------------------
+5. RUN SOFTWARE (DISK, CASSETTE, CARTRIDGE IMAGES)
+-----------------------------------------------------------------------
+
+Copy the image into the disks folder:
+
+    mcopy -i build/qemu-stick.img@@1M ~/Downloads/game.dsk ::/disks/
+
+then point to it in greenbox.env (step 4), on the XROAR_EXTRA_ARGS line:
+
+    XROAR_EXTRA_ARGS="-load-fd0 /data/disks/game.dsk"     disk in drive 0
+    XROAR_EXTRA_ARGS="-run /data/disks/game.ccc"          cartridge, autostart
+    XROAR_EXTRA_ARGS="-load-tape /data/disks/game.cas"    cassette (CLOAD)
+
+Disks need disk11.rom in roms/. In BASIC, type DIR to list the disk, and
+LOADM"NAME":EXEC or RUN"NAME" to start a program.
+
+
+-----------------------------------------------------------------------
+6. KEYBOARD, MOUSE AND SOUND IN THE QEMU WINDOW
+-----------------------------------------------------------------------
+
+  * Click inside the window, then type: keys go to the CoCo.
+  * Ctrl+Alt+G releases the keyboard/mouse back to your desktop.
+  * Ctrl+Alt+F toggles QEMU full-screen.
+  * The CoCo's own keys (Ctrl+R reset, F12 fast, ...) are listed in
+    QUICKSTART.txt. Some desktop shortcuts may be caught by Ubuntu
+    before QEMU sees them.
+  * Sound plays through your PC's speakers. The script picks QEMU's
+    PipeWire, PulseAudio or ALSA output, whichever is installed. To
+    force one:  QEMU_AUDIO=alsa make qemu-stick
+
+
+-----------------------------------------------------------------------
+7. LOOK INSIDE: THE SERIAL CONSOLE
+-----------------------------------------------------------------------
+
+The terminal you started QEMU from doubles as a serial console to the
+appliance. After boot, press Enter in that terminal:
+
+    greenbox login: root          (no password, developer builds only)
+
+Useful commands there:
+
+    cat /run/greenbox-boot-time    seconds from kernel start to emulator start
+    cat /run/xroar.log         emulator messages (errors show up here)
+    ls /data /data/roms        the stick's GBOXDATA partition
+    free -m                    memory use
+    cat /data/greenbox.env         the settings in use
+    reboot                     restart the virtual PC
+    poweroff                   switch it off
+
+WARNING: pressing Ctrl+C in that terminal kills QEMU at once.
+
+Maintenance shell on the display (instead of the emulator): hold SHIFT
+while the virtual PC boots, then pick "Maintenance shell" from the menu.
+This works in the BIOS modes (stick-bios, make qemu). In the UEFI modes
+the firmware may ignore SHIFT, so use the serial console instead.
+
+
+-----------------------------------------------------------------------
+8. OPTIONAL: REAL USB DEVICES IN QEMU (GAMEPAD, USB-SERIAL ADAPTER)
+-----------------------------------------------------------------------
+
+You can hand a real USB device from your PC to the virtual CoCo PC.
+Find its ID:
+
+    lsusb
+      ... ID 045e:028e Microsoft Corp. Xbox360 Controller
+
+and pass it in (vendor and product as 0x....):
+
+    QEMU_EXTRA="-device usb-host,vendorid=0x045e,productid=0x028e" \
+        make qemu-stick
+
+QEMU needs permission to open the device. If it complains, the quick
+fix is to run it once with sudo:
+
+    sudo QEMU_EXTRA="-device usb-host,vendorid=0x045e,productid=0x028e" \
+        scripts/run-qemu.sh stick-efi
+
+While the device is passed in, your desktop can't use it. A gamepad acts
+as the right CoCo joystick.
+
+
+-----------------------------------------------------------------------
+9. TROUBLESHOOTING
+-----------------------------------------------------------------------
+
+"QEMU has no window backend installed"
+    sudo apt install qemu-system-gui
+
+"Image not found ... (run 'make' first)"
+    Build first: make
+
+"OVMF not found"
+    sudo apt install ovmf     (or use the BIOS mode: scripts/run-qemu.sh stick-bios)
+
+Very slow
+    KVM isn't being used; see the speed note in section 1.
+
+"mcopy: ... Cannot initialize '::'"
+    You forgot "@@1M" after the image name, or the image doesn't exist
+    yet (run "make qemu-stick" once to create it).
+
+Changes to roms/greenbox.env don't show up
+    Make sure you copied into build/qemu-stick.img (the working copy),
+    not into build/output/images/greenbox-usb.img.
+
+Black window / nothing happens
+    Look at the terminal: the serial console shows the boot. Log in and
+    check /run/xroar.log (section 7).
+
+Running without a window (automated tests, SSH sessions)
+    QEMU_DISPLAY=none make qemu-stick
+    Everything works through the serial console in the terminal.

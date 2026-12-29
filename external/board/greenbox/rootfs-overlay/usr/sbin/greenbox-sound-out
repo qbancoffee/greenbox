@@ -1,0 +1,126 @@
+#!/bin/sh
+# Choose the sound output and make it ALSA's default device.
+#
+# ALSA's default is card 0, device 0. That is fine on most laptops, but on
+# a desktop with a graphics card the GPU's HDMI audio is often card 0, and
+# HDMI outputs start at device 3 (AMD and Intel): the default then does not
+# exist and the emulator runs silent. So:
+#
+#   greenbox-sound-out list           one line per output:
+#                                     CARD,DEV|kind|connected|description
+#   greenbox-sound-out apply SETTING  write /etc/asound.conf for SETTING
+#                                     (GREENBOX_SOUND) and print CARD,DEV
+#
+# SETTING is "auto" (the default) or CARD[,DEV], where CARD is the card's id
+# (as in /proc/asound/cards, e.g. Generic, HDMI, PCH) or its number. auto
+# picks the first analog output (speakers, headphone or line-out jack),
+# else an HDMI/DisplayPort output with a monitor connected, else the first
+# output there is.
+#
+# HDMI outputs have no volume control in hardware. For them a software
+# volume control named Master is added, so the volume keys and the menu's
+# volume setting work the same way on every output.
+
+CONF=${GREENBOX_ASOUND_CONF:-/etc/asound.conf}
+A=${GREENBOX_ASOUND:-/proc/asound}     # (both overridable for testing)
+
+list() {
+	for c in $A/card[0-9]*; do
+		[ -d "$c" ] || continue
+		n=${c##*card}
+		id=$(cat "$c/id" 2>/dev/null)
+		for p in "$c"/pcm[0-9]*p; do
+			[ -d "$p" ] || continue
+			dev=${p##*/pcm}; dev=${dev%p}
+			name=$(sed -n 's/^name: //p' "$p/info" 2>/dev/null)
+			case "$name $id" in
+			*HDMI*|*DisplayPort*|*" DP"*)
+				kind=hdmi
+				# The HD-audio driver reports the monitor as a jack.
+				if amixer -c "$n" cget "iface=CARD,name=HDMI/DP,pcm=$dev Jack" 2>/dev/null |
+				   grep -q 'values=on'; then conn=1; else conn=0; fi ;;
+			*Digital*|*SPDIF*|*IEC958*) kind=spdif; conn=0 ;;
+			*) kind=analog; conn=1 ;;
+			esac
+			echo "$id,$dev|$kind|$conn|$name"
+		done
+	done
+}
+
+# Resolve SETTING to "CARDNUMBER DEV".
+pick() {
+	want=$1
+	out=$(list)
+	[ -n "$out" ] || return 1
+	choice=
+	case "$want" in
+	""|auto)
+		choice=$(echo "$out" | awk -F'|' '$2 == "analog" { print $1; exit }')
+		[ -n "$choice" ] || choice=$(echo "$out" | awk -F'|' '$2 == "hdmi" && $3 == 1 { print $1; exit }')
+		[ -n "$choice" ] || choice=$(echo "$out" | head -n 1 | cut -d'|' -f1)
+		;;
+	*)
+		card=${want%%,*}
+		case "$want" in *,*) dev=${want#*,} ;; *) dev= ;; esac
+		# A card number instead of an id.
+		if [ -r "$A/card$card/id" ]; then card=$(cat "$A/card$card/id"); fi
+		if [ -n "$dev" ]; then
+			choice=$(echo "$out" | awk -F'|' -v k="$card,$dev" '$1 == k { print $1; exit }')
+		else
+			# The card's first analog output, else its connected HDMI
+			# output, else its first output.
+			choice=$(echo "$out" | awk -F'|' -v c="$card" 'index($1, c ",") == 1 && $2 == "analog" { print $1; exit }')
+			[ -n "$choice" ] || choice=$(echo "$out" | awk -F'|' -v c="$card" 'index($1, c ",") == 1 && $3 == 1 { print $1; exit }')
+			[ -n "$choice" ] || choice=$(echo "$out" | awk -F'|' -v c="$card" 'index($1, c ",") == 1 { print $1; exit }')
+		fi
+		# Not present (e.g. a USB adapter that is unplugged): fall back.
+		[ -n "$choice" ] || { pick auto; return; }
+		;;
+	esac
+	id=${choice%,*}; dev=${choice#*,}
+	for c in $A/card[0-9]*; do
+		[ "$(cat "$c/id" 2>/dev/null)" = "$id" ] && { echo "${c##*card} $dev $id"; return 0; }
+	done
+	return 1
+}
+
+apply() {
+	set -- $(pick "$1") || { rm -f "$CONF"; return 0; }
+	[ $# -eq 3 ] || { rm -f "$CONF"; return 0; }
+	n=$1; dev=$2; id=$3
+	# A hardware volume control (Master or PCM) on the card? HDMI has none.
+	vol=
+	amixer -c "$n" sget Master >/dev/null 2>&1 || amixer -c "$n" sget PCM >/dev/null 2>&1 || vol=1
+	{
+		echo "# Written by greenbox-sound-out at each emulator start: do not edit."
+		echo "# Output: card $n ($id), device $dev"
+		echo "pcm.!default {"
+		echo "	type plug"
+		# ALSA's own dmix definition (as the card's stock default uses):
+		# its period and buffer sizes (1024-frame periods) keep the
+		# emulator's audio-paced timing smooth. A bare dmix without them
+		# falls back to 125 ms periods, which made slow PCs lag.
+		if [ -n "$vol" ]; then echo "	slave.pcm \"greenbox_vol\""; else echo "	slave.pcm \"dmix:CARD=$n,DEV=$dev\""; fi
+		echo "}"
+		if [ -n "$vol" ]; then
+			echo "pcm.greenbox_vol {"
+			echo "	type softvol"
+			echo "	slave.pcm \"dmix:CARD=$n,DEV=$dev\""
+			echo "	control { name \"Master\" card $n }"
+			echo "}"
+		fi
+		echo "ctl.!default { type hw card $n }"
+	} > "$CONF.new" && mv "$CONF.new" "$CONF"
+	# The software volume control appears when the device is first opened:
+	# open it once with a moment of silence.
+	if [ -n "$vol" ]; then
+		head -c 9600 /dev/zero | aplay -q -D default -t raw -f S16_LE -r 48000 -c 2 2>/dev/null
+	fi
+	echo "$id,$dev"
+}
+
+case "$1" in
+list) list ;;
+apply) apply "$2" ;;
+*) echo "usage: $0 list | apply auto|CARD[,DEV]" >&2; exit 1 ;;
+esac

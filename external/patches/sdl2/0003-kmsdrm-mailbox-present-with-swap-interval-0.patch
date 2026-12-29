@@ -1,0 +1,79 @@
+kmsdrm: with swap interval 0, drop frames instead of waiting for vblank
+
+SwapWindow always waited for the previous page flip, so even with vsync
+off every present could block for up to a refresh period. Programs timed
+by audio (emulators such as XRoar, which block on ALSA writes) then miss
+audio deadlines whenever a frame misses a vblank: on a ThinkPad T430
+(i915, no usable async flips) sound broke up every ~300 ms. When the
+previous flip is still pending and the swap interval is 0, swap and
+release the new buffer without flipping it, like a mailbox present mode.
+---
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.h	2026-12-25 22:41:48.298032456 -0500
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.h	2026-12-25 22:41:48.333033654 -0500
+@@ -150,6 +150,7 @@
+ KMSDRM_FBInfo *KMSDRM_FBFromBO(_THIS, struct gbm_bo *bo);
+ KMSDRM_FBInfo *KMSDRM_FBFromBO2(_THIS, struct gbm_bo *bo, int w, int h);
+ SDL_bool KMSDRM_WaitPageflip(_THIS, SDL_WindowData *windata);
++SDL_bool KMSDRM_PollPageflip(_THIS, SDL_WindowData *windata);
+ 
+ /****************************************************************************/
+ /* SDL_VideoDevice functions declaration                                    */
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.c	2026-12-25 22:41:48.298032456 -0500
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.c	2026-12-25 22:41:48.333033654 -0500
+@@ -496,6 +496,26 @@
+     return SDL_TRUE;
+ }
+ 
++/* Non-blocking variant of KMSDRM_WaitPageflip(): handle any DRM events that
++   have already arrived and return SDL_TRUE if no page flip is pending. */
++SDL_bool KMSDRM_PollPageflip(_THIS, SDL_WindowData *windata)
++{
++    SDL_VideoData *viddata = ((SDL_VideoData *)_this->driverdata);
++    drmEventContext ev = { 0 };
++    struct pollfd pfd = { 0 };
++
++    ev.version = DRM_EVENT_CONTEXT_VERSION;
++    ev.page_flip_handler = KMSDRM_FlipHandler;
++    pfd.fd = viddata->drm_fd;
++    pfd.events = POLLIN;
++
++    while (windata->waiting_for_flip && poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN)) {
++        KMSDRM_drmHandleEvent(viddata->drm_fd, &ev);
++        pfd.revents = 0;
++    }
++    return windata->waiting_for_flip ? SDL_FALSE : SDL_TRUE;
++}
++
+ /* Given w, h and refresh rate, returns the closest DRM video mode
+    available on the DRM connector of the display.
+    We use the SDL mode list (which we filled in KMSDRM_GetDisplayModes)
+--- a/src/video/kmsdrm/SDL_kmsdrmopengles.c	2026-12-25 22:41:48.298032456 -0500
++++ b/src/video/kmsdrm/SDL_kmsdrmopengles.c	2026-12-25 22:41:48.333033654 -0500
+@@ -110,6 +110,27 @@
+         KMSDRM_CreateSurfaces(_this, window);
+     }
+ 
++    /* With swap interval 0 the application asked not to be throttled by the
++       display. If the previous flip has not completed yet, do not block until
++       the next vblank (up to a whole refresh period): drop this frame instead
++       and keep showing the newest frame that was queued ("mailbox"). Blocking
++       here stalls emulators and games whose timing is driven by audio, and the
++       sound breaks up whenever a frame misses a vblank. */
++    if (_this->egl_data->egl_swapinterval == 0 && windata->bo &&
++        !KMSDRM_PollPageflip(_this, windata)) {
++        struct gbm_bo *dropped;
++        if (!(_this->egl_data->eglSwapBuffers(_this->egl_data->egl_display,
++                                              windata->egl_surface))) {
++            SDL_LogError(SDL_LOG_CATEGORY_VIDEO, "eglSwapBuffers failed");
++            return 0;
++        }
++        dropped = KMSDRM_gbm_surface_lock_front_buffer(windata->gs);
++        if (dropped) {
++            KMSDRM_gbm_surface_release_buffer(windata->gs, dropped);
++        }
++        return 1;
++    }
++
+     /* Wait for confirmation that the next front buffer has been flipped, at which
+        point the previous front buffer can be released */
+     if (!KMSDRM_WaitPageflip(_this, windata)) {

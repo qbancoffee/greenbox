@@ -1,0 +1,6 @@
+config BR2_PACKAGE_GREENBOX_KEYS
+	bool "greenbox-keys"
+	help
+	  Small keyboard helper for the GreenBox: detects a key
+	  held at power-on and the settings hot key (Ctrl+Alt+O) while
+	  the emulator runs, by reading the evdev devices directly.

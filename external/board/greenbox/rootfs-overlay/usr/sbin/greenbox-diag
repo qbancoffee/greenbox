@@ -1,0 +1,133 @@
+#!/bin/sh
+# Print everything useful for diagnosing a machine that does not show the
+# emulator. greenbox-session saves this to GBOXDATA/greenbox-log.txt on every boot;
+# it can also be run by hand from the maintenance shell.
+section() { echo; echo "===== $* ====="; }
+
+section "GreenBox diagnostics"
+cat /etc/greenbox-release 2>/dev/null
+echo "uptime: $(cut -d' ' -f1 /proc/uptime) s"
+echo "cmdline: $(cat /proc/cmdline)"
+[ -d /sys/firmware/efi ] && echo "firmware: UEFI" || echo "firmware: BIOS/CSM"
+cat /run/greenbox-boot-time 2>/dev/null
+
+section "CPU / memory"
+grep -m1 'model name' /proc/cpuinfo
+echo "cpus: $(grep -c ^processor /proc/cpuinfo)"
+grep -m1 '^flags' /proc/cpuinfo | tr ' ' '\n' | grep -E '^(sse4_2|avx|avx2|avx512f)$' | tr '\n' ' '; echo
+free -m
+echo "cpufreq driver: $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_driver 2>/dev/null || echo none)"
+echo "governor: $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)"
+echo "min/max kHz: $(cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_min_freq 2>/dev/null)/$(cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq 2>/dev/null)"
+echo "current MHz:" $(grep '^cpu MHz' /proc/cpuinfo | sed 's/.*: //; s/\..*//')
+# CPU time used by each XRoar thread over 2 s (100% = one full core).
+for p in $(pidof xroar); do
+	for t in /proc/$p/task/*; do
+		echo "${t##*/} $(cut -d' ' -f14,15 $t/stat 2>/dev/null) $(cat $t/comm)"
+	done > /run/greenbox-diag-t0
+	sleep 2
+	echo "xroar thread CPU use over 2 s:"
+	while read tid t0 s0 name; do
+		set -- $(cut -d' ' -f14,15 /proc/$p/task/$tid/stat 2>/dev/null)
+		[ -n "$1" ] || continue
+		pct=$(( ($1 + $2 - t0 - s0) / 2 ))   # clock ticks are 1/100 s
+		[ $pct -gt 0 ] && echo "  $name: $pct%"
+	done < /run/greenbox-diag-t0
+	echo "current MHz:" $(grep '^cpu MHz' /proc/cpuinfo | sed 's/.*: //; s/\..*//')
+done
+
+section "Session"
+grep -v '^#' /run/greenbox-user.env 2>/dev/null | grep -v '^$'
+mount | grep -E ' /(data|media/boot) |overlay|squashfs'
+echo "ROMs:"; ls -l /data/roms /usr/share/xroar/roms /usr/share/greenbox/roms 2>&1
+
+section "Processes"
+ps | grep -v ' \['
+for p in $(pidof xroar); do
+	echo "xroar pid $p: state $(sed -n 's/^State:\t//p' /proc/$p/status), wchan $(cat /proc/$p/wchan 2>/dev/null)"
+	for t in /proc/$p/task/*; do
+		echo "  thread ${t##*/} $(cat $t/comm): $(sed -n 's/^State:\t//p' $t/status) wchan=$(cat $t/wchan 2>/dev/null)"
+	done
+	ls -l /proc/$p/fd 2>/dev/null | sed -n 's/.*-> /  fd -> /p'
+done
+
+section "Emulator log (/run/xroar.log)"
+cat /run/xroar.log 2>&1
+
+section "PCI devices (class vendor:device driver)"
+for d in /sys/bus/pci/devices/*; do
+	drv=$(basename "$(readlink $d/driver 2>/dev/null)" 2>/dev/null)
+	echo "${d##*/} $(cat $d/class) $(cat $d/vendor | cut -c3-):$(cat $d/device | cut -c3-) ${drv:--}"
+done
+
+section "Display (DRM)"
+ls -l /dev/dri 2>&1
+cat /proc/fb 2>/dev/null
+for c in /sys/class/drm/card*; do
+	[ -e "$c" ] || continue
+	echo "${c##*/}: driver=$(basename "$(readlink $c/device/driver 2>/dev/null)" 2>/dev/null) status=$(cat $c/status 2>/dev/null) enabled=$(cat $c/enabled 2>/dev/null) modes=$(head -n3 $c/modes 2>/dev/null | tr '\n' ' ')"
+done
+
+section "GPU drivers"
+echo "modules:"; cut -d' ' -f1-3 /proc/modules
+# llvmpipe (CPU rendering) runs worker threads named llvmpipe-N; Mesa's
+# hardware drivers do not.
+for p in $(pidof xroar); do
+	if cat /proc/$p/task/*/comm 2>/dev/null | grep -q '^llvmpipe'; then
+		echo "rendering: CPU (llvmpipe)"
+	else
+		echo "rendering: GPU (Mesa hardware driver)"
+	fi
+done
+
+section "Storage"
+for b in /sys/block/*; do
+	n=${b##*/}
+	case $n in loop*|ram*|zram*) continue ;; esac
+	echo "$n: $(( $(cat $b/size 2>/dev/null || echo 0) / 2048 )) MB removable=$(cat $b/removable 2>/dev/null) $(cat $b/device/model $b/device/name 2>/dev/null | tr '\n' ' ')"
+done
+echo "MMC hosts:"; ls /sys/class/mmc_host 2>&1
+for h in /sys/class/mmc_host/*/mmc*; do
+	[ -d "$h" ] && echo "  ${h##*/}: type=$(cat $h/type 2>/dev/null) name=$(cat $h/name 2>/dev/null)"
+done
+echo "SD/eMMC controllers in ACPI (status 15 = present and on):"
+for a in /sys/bus/acpi/devices/80860F14:* /sys/bus/acpi/devices/INT33BB:* /sys/bus/acpi/devices/PNP0D40:*; do
+	[ -d "$a" ] && echo "  ${a##*/}: status=$(cat $a/status 2>/dev/null) driver=$(basename "$(readlink $a/physical_node/driver 2>/dev/null)" 2>/dev/null)"
+done
+
+section "DriveWire / serial"
+/usr/sbin/greenbox-serial list | grep . || echo "(no serial ports)"
+grep -E "^GREENBOX_(DRIVEWIRE|SERIAL)" /run/greenbox-user.env 2>/dev/null
+cat /run/greenbox-serial.log 2>/dev/null || echo "(serial port not used)"
+tty=$(cat /run/greenbox-serial.tty 2>/dev/null)
+[ -c "$tty" ] && echo "$tty: $(stty -F "$tty" 2>&1 | head -1)"
+grep -iE "becker|serial" /run/xroar.log 2>/dev/null
+
+section "Sound"
+cat /proc/asound/cards 2>&1
+echo "Sound outputs (card,device|kind|connected|name):"
+/usr/sbin/greenbox-sound-out list 2>&1
+echo "GREENBOX_SOUND=$(grep '^GREENBOX_SOUND=' /run/greenbox-user.env 2>/dev/null | cut -d= -f2-) -> $(cat /run/greenbox-sound.out 2>/dev/null)"
+for s in /proc/asound/card*/pcm*p/sub*/status; do
+	[ -r "$s" ] && echo "$s: $(head -n1 $s)"
+done
+for c in /proc/asound/card[0-9]*; do
+	[ -d "$c" ] && amixer -c "${c##*card}" 2>&1 | grep -E "^Simple|Playback.*\[" 
+done
+
+section "Cassette (GREENBOX_TAPE)"
+grep -E "^GREENBOX_TAPE" /run/greenbox-user.env 2>/dev/null
+for s in /proc/asound/card*/pcm*c/sub*/status; do
+	[ -r "$s" ] && echo "$s: $(head -n1 $s)"
+done
+for c in /proc/asound/card[0-9]*; do
+	[ -d "$c" ] && amixer -c "${c##*card}" 2>&1 | grep -E "Capture.*\[" | head -n 6
+done
+cat /run/greenbox-tape.log 2>/dev/null | tail -n 20
+
+section "Input"
+echo "power-on settings key check: $(cat /run/greenbox-poweron-key.log 2>/dev/null)"
+grep -E '^(N|H):' /proc/bus/input/devices
+
+section "Kernel log"
+dmesg

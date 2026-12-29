@@ -1,0 +1,14 @@
+#!/bin/sh
+# Developer/diagnostic login on the first built-in serial port (QEMU
+# -serial stdio), except while that port is in use for DriveWire or as the
+# CoCo's serial port (greenbox-serial). Restarted by init.
+# At boot, let greenbox-session claim the port first, so that no login
+# prompt is sent to a printer (it never does in the maintenance shell).
+n=0
+while ! [ -e /run/greenbox-serial.decided ] && [ $n -lt 15 ]; do
+	sleep 1; n=$((n + 1))
+done
+while [ "$(cat /run/greenbox-serial.tty 2>/dev/null)" = /dev/ttyS0 ]; do
+	sleep 2
+done
+exec /sbin/getty -L ttyS0 115200 vt100

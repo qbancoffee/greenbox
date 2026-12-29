@@ -1,0 +1,611 @@
+=======================================================================
+  GREENBOX  -  QUICK START
+=======================================================================
+
+What you get: ONE USB stick that boots a PC straight into a Tandy Color
+Computer (CoCo 1, 2 or 3), or a Dragon, MC-10 or Alice. There is no
+desktop, no login and no Linux.
+Your ROMs, disk images and settings live on the same stick.
+
+You need:
+  * An Ubuntu PC to build on (24.04 tested), with about 25 GB free disk
+  * One USB stick, 1 GB or larger. It gets ERASED.
+  * Your own CoCo ROM images. They are copyrighted, so they are NOT
+    included.
+
+The steps, in order:
+  1. Build the image
+  2. Write it to the USB stick
+  3. Copy your ROMs onto the stick
+  4. Choose the type of CoCo
+  5. Boot the PC
+  (Optional: try it in a window on your PC first, see the end of this
+  file.)
+
+
+-----------------------------------------------------------------------
+STEP 1 - BUILD THE IMAGE
+-----------------------------------------------------------------------
+
+One-time setup of build tools:
+
+    sudo apt install build-essential git wget cpio unzip rsync bc file \
+                     libncurses-dev qemu-system-x86 qemu-system-gui ovmf
+
+Then, in this project folder:
+
+    cd greenbox      # the folder git clone created
+    make
+
+The first build takes about 2-3 hours on a fast PC (it also builds
+LLVM/clang for the build machine) and downloads about 1.2 GB. Later
+builds take a few minutes. When it finishes you have:
+
+    build/output/images/greenbox-usb.img   <- USE THIS ONE (USB stick)
+    build/output/images/greenbox.iso       (for CD-ROM, see the end)
+
+If you change any files in the project, run "make" again.
+
+
+-----------------------------------------------------------------------
+STEP 2 - WRITE THE IMAGE TO THE USB STICK
+-----------------------------------------------------------------------
+
+!!! THIS ERASES THE WHOLE STICK. Picking the wrong drive erases that
+!!! drive instead, so double-check.
+
+On Linux:
+
+  a) Plug in the stick, then list the drives:
+
+        lsblk -d -o NAME,SIZE,MODEL,TRAN
+
+     Find your stick by its size and the "usb" in the TRAN column,
+     for example "sdb   7.5G  SanDisk ... usb".
+     NEVER pick the one your computer runs from (usually sda or nvme0n1).
+
+  b) Unmount it if Ubuntu auto-mounted it (replace sdX with your stick,
+     e.g. sdb):
+
+        sudo umount /dev/sdX?* 2>/dev/null
+
+  c) Write the image to the WHOLE device (sdb, not sdb1):
+
+        sudo dd if=build/output/images/greenbox-usb.img of=/dev/sdX \
+                bs=4M conv=fsync status=progress
+        sync
+
+On Windows or Mac:
+  Use balenaEtcher (choose the .img file, choose the stick, Flash), or
+  Rufus on Windows (choose the .img; if it asks, pick "DD Image mode").
+
+Unplug the stick and plug it back in. It shows up as a drive called
+GBOXDATA.
+
+About the size: the stick gets a 255 MB GBOXDATA drive, whatever the
+stick's real size. That holds thousands of CoCo disk images. The rest of
+a large stick stays unused. (To use it, grow the partition with GParted;
+FAT32 can be resized.)
+
+
+-----------------------------------------------------------------------
+STEP 3 - COPY YOUR ROMS ONTO THE STICK
+-----------------------------------------------------------------------
+
+Open the GBOXDATA drive on any PC (Windows, Mac or Linux). It contains:
+
+    GBOXDATA/
+    |-- roms/          <- PUT YOUR ROM FILES HERE
+    |-- disks/         <- your .dsk / .cas / .ccc / .rom software
+    |-- greenbox.env       <- settings: which CoCo to emulate (step 4)
+    `-- README.TXT
+
+There are also hidden folders "boot" and "EFI". They are the system
+itself. Do not delete or change them.
+
+Copy your ROMs into roms/. THE FILE NAMES MATTER: the emulator only
+loads files named exactly as below (other files are ignored):
+
+    bas13.rom      Color BASIC 1.3                (CoCo 1/2)
+    extbas11.rom   Extended Color BASIC 1.1       (CoCo 1/2)
+    disk11.rom     Disk Extended BASIC 1.1        (floppy disk support)
+    coco3.rom      CoCo 3 BASIC, NTSC             (CoCo 3)
+    coco3p.rom     CoCo 3 BASIC, PAL              (only for PAL CoCo 3)
+
+These older versions also work:
+    Color BASIC:     bas10.rom  bas11.rom  bas12.rom
+    Extended BASIC:  extbas10.rom
+    Disk BASIC:      disk10.rom
+
+Other machines and extras (the menu marks a computer "ROM missing"
+until its ROM is there):
+    hdbdw3*.rom      HDB-DOS for DriveWire: built in, not needed
+                     (a copy here replaces the built-in one)
+    d32.rom          Dragon 32
+    d64rom1.rom + d64rom2.rom   Dragon 64 / Tano Dragon / Dragon 200-E
+    mc10.rom         Tandy MC-10;   alice.rom: Matra Alice
+
+You only need the ROMs for the model you want to run:
+    CoCo 1/2:  bas13.rom + extbas11.rom   (+ disk11.rom for floppies)
+    CoCo 3:    coco3.rom                  (+ disk11.rom for floppies)
+
+When you're done, EJECT the stick properly ("Eject" / "Safely Remove")
+before unplugging it.
+
+
+-----------------------------------------------------------------------
+STEP 4 - CHOOSE THE TYPE OF COCO (greenbox.env)
+-----------------------------------------------------------------------
+
+Easiest: use the SETTINGS MENU on the CoCo PC itself (see "SETTINGS
+MENU" below). Or edit greenbox.env on any PC, as described here.
+
+Open greenbox.env on the stick with any text editor (Notepad is fine). It
+looks like this:
+
+    #XROAR_MACHINE=cocous     # CoCo 1, NTSC (USA/Canada)
+    #XROAR_MACHINE=coco       # CoCo 1, PAL (UK/Europe/Australia)
+    XROAR_MACHINE=coco2bus    # CoCo 2B, NTSC  (default)
+    #XROAR_MACHINE=coco2b     # CoCo 2B, PAL
+    #XROAR_MACHINE=coco3      # CoCo 3, NTSC, 6809
+    #XROAR_MACHINE=coco3h     # CoCo 3, NTSC, Hitachi 6309
+    #XROAR_MACHINE=coco3p     # CoCo 3, PAL
+    #XROAR_MACHINE=coco3ph    # CoCo 3, PAL, 6309
+    ... (and Dragon, MC-10 and other models further down)
+
+Exactly ONE line must have no "#" in front. That is the CoCo you get.
+For example, to get a CoCo 3: put a # in front of the coco2bus line and
+remove the # from the coco3 line. Save the file and eject the stick.
+
+Handy extras go in the XROAR_EXTRA_ARGS line, inside the quotes:
+
+    -load-fd0 /data/disks/game.dsk    put a disk in drive 0
+    -run /data/disks/game.ccc         load a cartridge/program and start it
+    -load-tape /data/disks/prog.cas   attach a cassette file (CLOAD)
+    -ram 128                          change memory (CoCo 3: 128 or 512)
+    -ccr 5bit                         NTSC artifact colours (CoCo 1/2 games)
+    -vo-picture zoomed                bigger picture, less border
+
+  * Inside the emulator the stick is called /data, so
+    GBOXDATA/disks/game.dsk is /data/disks/game.dsk.
+  * Example: a CoCo 3 that boots a disk:
+        XROAR_MACHINE=coco3
+        XROAR_EXTRA_ARGS="-load-fd0 /data/disks/os9.dsk"
+  * Too loud or too quiet? Set GREENBOX_VOLUME=0 ... 100 (default 80).
+  * No sound, or sound on the wrong output (HDMI vs. speakers)? Choose
+    it in the settings menu: Sound output. (Automatic picks the speaker/
+    headphone jack, or the monitor's HDMI sound if the PC has no jack.)
+
+Advanced: a full XRoar configuration file, GBOXDATA/xroar.conf, overrides
+the built-in one. See the XRoar manual at https://www.6809.org.uk/xroar/
+
+
+-----------------------------------------------------------------------
+STEP 5 - BOOT THE PC
+-----------------------------------------------------------------------
+
+1. Plug in the stick.
+2. Turn the PC on and open its boot menu. The key is usually F12, F11,
+   F8, Esc or F9, depending on the maker. Pick the USB stick.
+3. In the BIOS/UEFI settings, Secure Boot must be DISABLED.
+4. After a few seconds the CoCo screen appears. Type away.
+
+To make it boot like a real CoCo every time, set the USB stick as the
+first boot device in the BIOS/UEFI settings.
+
+Leave the stick plugged in while the CoCo is running: the system reads
+its programs from it as needed. Unplugging it will freeze the emulator.
+
+Turning the PC off: just switch it off. The system never changes its own
+files. The only writes to the stick are disk
+images the CoCo saves to, so wait a second after a SAVE before
+switching off. If you later plug the stick into Windows and it offers
+to "scan and fix" the drive, that's harmless: let it.
+
+
+-----------------------------------------------------------------------
+SETTINGS MENU
+-----------------------------------------------------------------------
+
+Two ways to open it:
+  - At power-on: HOLD THE SPACE BAR from the moment you switch on until
+    the blue menu appears. (This does not work on every PC yet, e.g. a
+    Dell Latitude 7290; use Ctrl+Alt+O there.)
+  - While the CoCo is running: press Ctrl+Alt+O. The emulated CoCo
+    stops (unsaved programs in its memory are lost) and the menu opens.
+
+Use the arrow keys and Enter. Esc goes back. You can change:
+  - the computer (CoCo 1, 2 or 3, NTSC or PAL, 6809 or 6309);
+  - the disk in drive 0 at start-up (from the stick's disks folder);
+  - serial: what is connected to the CoCo's serial port (a device,
+    DriveWire or nothing), and which port of the PC it is;
+  - the cassette through the sound card (see CASSETTES below);
+  - the keyboard: your PC keyboard's language (US, UK, German, French,
+    ...), its physical layout (normally Automatic), and how keys map:
+    "by position" works like the real CoCo keyboard and suits games;
+    "translated" makes each key type what is printed on it (e.g. " is
+    Shift+' as on the PC), easier for typing. Ctrl+Z switches between
+    the two while the machine runs;
+  - the sound volume and output (speakers/headphones or the monitor's
+    HDMI/DisplayPort sound), and GPU or CPU graphics.
+PROFILES save a setup under a name, e.g. "Kings Quest" = CoCo 3 with
+kingsq.dsk in drive 0, or "DriveWire" = CoCo 2 with DriveWire on. In the
+menu choose Profile, then:
+  - a profile's name: loads it (then just press Enter to start);
+  - "Save the current settings as a new profile";
+  - "Save ... into <name>": shown when you changed the active profile's
+    settings (the menu then says "(changed)");
+  - "Delete a profile" (its disk images are kept).
+A profile holds the computer, drive 0 disk, DriveWire, serial port and
+extra emulator options; volume and graphics stay the same for all profiles. They are
+small text files in the stick's profiles folder, editable on any PC.
+
+It can also save a diagnostic log (on GBOXDATA or on any FAT32/exFAT USB
+drive, which you can plug in at that moment), open a maintenance shell, restart or
+switch off the PC. "Save and start the machine" writes your choices into
+greenbox.env on the stick (its comments are kept) and starts the emulator.
+
+When booted from a CD, settings last only until the PC is switched off.
+The GRUB menu (hold Shift at power-on) also has a "Settings menu" entry.
+
+
+-----------------------------------------------------------------------
+INSTALLING ONTO THE PC'S OWN DISK (NO STICK NEEDED)
+-----------------------------------------------------------------------
+
+This ERASES THE WHOLE DISK you choose (Windows, files, everything).
+
+1. Boot from the stick (with your ROMs and disks on it).
+2. Open the settings menu (Ctrl+Alt+O) and choose
+   "Install onto this PC's disk".
+3. Pick the disk. The list shows its size, model and what is on it.
+   The stick you booted from is never offered.
+4. Confirm the warning, then type ERASE. Say yes to copying your ROMs,
+   disks and settings.
+5. When it says "Installed", remove the stick and restart.
+   UEFI PCs get a "GreenBox" boot entry. On older (BIOS) PCs,
+   choose the disk in the boot menu, or put it first in the BIOS setup.
+
+Updating later: boot a newer stick and choose the install item again.
+For a disk that already has the GreenBox it offers "Update the
+system only", which keeps the disk's ROMs, disks and settings. It then
+asks whether to also copy the stick's ROMs that the disk doesn't have
+yet (ROMs already on the disk are never replaced).
+
+Sticks and disks from before the rename to GreenBox (stick label
+COCODATA, settings file coco.env) keep working. At the first boot the
+settings and profiles are converted to the new names (greenbox.env,
+GREENBOX_...); the old file is kept as coco.env.old.
+
+Adding ROMs or disk images to an installed PC later: copy them onto any
+USB stick (FAT, exFAT or NTFS; any folders), plug it in, open the
+settings menu and choose "Import ROMs and disks from a USB stick". Tick
+the files you want; .rom files (and anything in a "roms" folder) go to
+roms, disk/tape/program images (.dsk .vdk .jvc .dmk .os9 .vhd .cas .wav
+.ccc .pak .bin) go to disks. The stick is only read, never changed.
+
+
+-----------------------------------------------------------------------
+USEFUL KEYS WHILE RUNNING
+-----------------------------------------------------------------------
+
+    Ctrl+Alt+O       open the settings menu (stops the emulated CoCo)
+    Volume keys      louder / quieter / mute (the keyboard's media keys)
+    Ctrl+Alt+Up      louder  } for keyboards without volume keys; the
+    Ctrl+Alt+Down    quieter } level is remembered for the next start
+
+    Ctrl+R           soft reset (like the CoCo reset button)
+    Ctrl+Shift+R     hard reset (like power-cycling the CoCo)
+    Ctrl+Q           quit the emulator (it restarts automatically)
+    Ctrl+A           cycle artifact colour modes (RGB/composite on CoCo 3)
+    Ctrl+J           cycle joystick emulation (cursor keys = joystick)
+    Ctrl+Shift+J     swap left/right joystick
+    Ctrl+Z           keyboard translation mode (PC symbols map naturally)
+    Ctrl+Shift+S     save a screenshot (PNG)
+    F12 (hold)       run at maximum speed (fast loading)
+
+GAMEPADS AND JOYSTICKS: plug a USB gamepad in at any time (Xbox,
+PlayStation, Switch, Logitech, and most generic and retro-style pads).
+  - The first pad is the RIGHT CoCo joystick, which most games use.
+    A second pad is the LEFT joystick.
+  - The left analogue stick moves the joystick. On most modern pads the
+    d-pad does NOT (pads with only a d-pad may not work); use the stick.
+  - A (or the left shoulder button) is the fire button. B is the CoCo 3's
+    second button.
+  - A game that wants the left joystick: press Ctrl+Shift+J to swap.
+
+
+-----------------------------------------------------------------------
+SERIAL: PRINTERS, MODEMS, DRIVEWIRE
+-----------------------------------------------------------------------
+
+A serial port of the PC (a USB adapter, or one built in, e.g. /dev/ttyS0)
+becomes the CoCo's own serial port, the round socket on its back.
+Settings menu > Serial, then choose what is connected to it:
+
+  Direct serial port   a printer, modem, terminal, another computer...
+  DriveWire            disks on another computer, see below
+  None                 nothing
+  Test                 a guided test of the port, see below
+
+and then the PC's port ("First USB serial adapter found" is usually right).
+
+DIRECT SERIAL PORT
+
+There is no speed to choose: as on a real CoCo, the program running on it
+decides. GreenBox measures the speed the program sends at and sets the PC's
+port to match (300 to 115200 baud, 8 bits, no parity, 1 stop bit; 7 bits
+with parity also works). BASIC prints at 600 baud; after POKE 150,18 it
+prints at 2400. Set the other end to the same speed as the program.
+A program that receives before it has sent anything may get the first two
+or three characters wrong, until its speed is known (up to 19200 baud).
+
+To another computer, use a NULL-MODEM cable or adapter.
+
+Printers: a real CoCo waits until the printer says it is ready, and so
+does this one. LLIST and PRINT#-2 wait for as long as no printer is
+connected, or it is off or busy; press Reset (Ctrl+R) to get out. The
+printer's ready/busy signal must reach the CTS pin of the PC's serial port
+(pin 8 of a 9-pin plug). For a device without such a signal, join RTS and
+CTS (pins 7 and 8) in the plug on the PC's side, and it counts as always
+ready. Only BASIC's own printing sees this signal: a program with its own
+printer routine that checks for the printer will wait forever.
+
+The CoCo ends lines with a carriage return only; set the printer to add
+line feeds if every line prints on top of the last.
+
+As on a real CoCo, a program that is busy (e.g. scrolling) can miss
+characters at higher speeds, and sound may send stray characters. The
+carrier detect line is not connected.
+
+TESTING THE SERIAL PORT
+
+Settings menu > Serial > Test the serial port (CoCos, Dragon 64, Tano
+Dragon, Dragon 200-E). You need another computer with a serial terminal
+program, and a null-modem cable. Choose the computer to test first, under
+Computer. A BASIC program then starts on it with five short tests:
+
+  1, 2  printing at two speeds
+  3, 4  text sent to the terminal, which you copy and paste back; the
+        program checks every character
+  5     the cable is unplugged and plugged back in while printing
+
+It shows how to set the terminal, asks what you see, and then returns to
+the menu. The results are added to serial-test.txt on the stick: send that
+file when you report a problem. Ctrl+Alt+O stops the test at any time; the
+results so far are kept. Your settings are not changed.
+
+DRIVEWIRE
+
+DriveWire lets the CoCo or Dragon 64 use disk images kept on another
+computer, over the serial cable, as if they were floppy drives.
+
+You need:
+  - a serial port on the GreenBox PC: usually a USB adapter (FTDI,
+    Prolific PL2303, Silicon Labs CP210x, CH340, or a "CDC" modem type);
+  - another computer running a DriveWire server, with a serial port or
+    a second USB serial adapter;
+  - a NULL-MODEM cable between the two (transmit and receive crossed).
+    A plain "straight" serial cable will not work.
+HDB-DOS for DriveWire is built in (assembled from the free ToolShed
+source).
+
+1. On the other computer, start a DriveWire server (for example
+   DriveWire 4 or pyDriveWire). Point it at that computer's serial port
+   (COM3, /dev/ttyUSB0, ...), load a .dsk image into drive 0, and set the
+   speed for the computer you emulate, the same as for a real one:
+
+       CoCo 1    38400
+       CoCo 2    57600
+       CoCo 3   115200
+       Dragon 64, Tano Dragon   19200
+
+2. In the settings menu choose Serial > DriveWire and the port.
+3. Save and start the machine. The start-up screen should mention HDB-DOS.
+4. Type DIR to list drive 0 on the server, LOAD"NAME" and RUN as with a
+   floppy. DRIVE 1 switches to the server's drive 1.
+
+If it doesn't work, check the server's speed first. greenbox-log.txt has a
+"DriveWire / serial" section.
+
+THE DRAGON 64'S SERIAL PORT (also Tano Dragon, Dragon 200-E)
+
+The same menu, Serial > Direct serial port, makes the PC's port the
+Dragon's own RS-232 port. As on a real Dragon 64:
+
+  - BASIC prints to the PARALLEL printer port until told otherwise:
+
+        POKE 1023,1     LLIST and PRINT#-2 use the serial port
+        POKE 1023,0     back to the parallel port
+
+  - it starts at 1200 baud, 8 bits, no parity, 2 stop bits. To change it:
+
+        POKE &HFF07,22   300 baud        POKE &HFF07,28   4800
+        POKE &HFF07,24  1200             POKE &HFF07,30   9600
+        POKE &HFF07,26  2400             POKE &HFF07,31  19200
+
+    (8 bits, no parity, 1 stop bit). The PC's port follows by itself.
+  - printing waits while the other end is off or busy (CTS, pin 8 of a
+    9-pin plug); see "Printers" above for devices without that signal.
+
+A small terminal for the Dragon 64:
+
+    10 POKE &HFF07,30:POKE &HFF06,11
+    20 A$=INKEY$:IF A$<>"" THEN POKE &HFF04,ASC(A$)
+    30 IF PEEK(&HFF05) AND 8 THEN PRINT CHR$(PEEK(&HFF04));
+    40 GOTO 20
+
+(BASIC is slow: it misses characters that arrive close together, as on the
+real machine. Machine code programs keep up.) 3600 and 7200 baud are not
+available. DriveWire works on the Dragon 64 and Tano Dragon, at 19200 baud
+(see above), but not on the Dragon 200-E.
+
+THE BECKER PORT (Dragon 32, MC-10, Alice)
+
+For these computers, Settings menu > Serial offers a simpler substitute,
+with its own speed setting. LLIST and PRINT#-2 (MC-10: LPRINT) print to
+the port. On the Dragon 32 your own programs can also send and receive,
+through two addresses:
+
+    &HFF49   status: 2 = a byte waits
+    &HFF4A   read or write a byte
+
+A small terminal for the Dragon:
+
+    10 A$=INKEY$:IF A$<>"" THEN POKE &HFF4A,ASC(A$)
+    20 IF PEEK(&HFF49) AND 2 THEN PRINT CHR$(PEEK(&HFF4A));
+    30 GOTO 10
+
+What does NOT work: programs that need an RS-232 Pak cartridge.
+
+-----------------------------------------------------------------------
+NITROS-9 (OS-9) - INCLUDED ON THE STICK
+-----------------------------------------------------------------------
+
+NitrOS-9 3.3.0, the free continuation of OS-9, comes on the stick in
+the disks folder: one boot disk per machine. The images below are
+free (GPL); ROMs are still needed and are not included.
+
+  nos96809l2..._coco3_80d.dsk    CoCo 3            (Computer: CoCo 3)
+  nos96309l2..._coco3_80d.dsk    CoCo 3, 6309      (CoCo 3, Hitachi 6309)
+  nos96809l1..._coco1_80d.dsk    CoCo 1
+  nos96809l1..._coco2_80d.dsk    CoCo 2
+  nos96809l1..._coco2b_80d.dsk   CoCo 2B
+  nos96809l1..._deluxe_80d.dsk   Deluxe CoCo
+  nos96809l1..._d64_80d.dsk      Dragon 64          (type BOOT, not DOS)
+  nos96809l1..._tano_80d.dsk     Tano Dragon        (type BOOT)
+  nos96809l1..._dalpha_80d.dsk   Dragon Professional (Alpha)
+
+1. Settings menu > Computer: the machine the disk is made for (a 6309
+   image only runs on a "6309" machine).
+2. Drive 0 disk: the matching nos9... image. Serial: not DriveWire.
+3. Save and start the machine, then type DOS (Dragon: BOOT).
+
+disks\drivewire\ has the same systems for booting from a DriveWire
+server instead (see the README there); they do not boot from the
+floppy. sources\ holds the NitrOS-9 source code.
+
+-----------------------------------------------------------------------
+CASSETTES THROUGH THE SOUND CARD (CLOAD / CSAVE)
+-----------------------------------------------------------------------
+
+The emulated cassette port can be connected to the PC's sound card, so
+a real cassette player and recorder work like on a real CoCo.
+
+1. Settings menu > Cassette > On. Choose the sound card the cassette is
+   connected to (a USB audio adapter appears in the list when plugged
+   in), and the input level (50% to start with).
+2. Connect the player's earphone output to the PC's line-in or mic
+   input, and/or the PC's headphone output to the recorder's input.
+3. CLOAD: type CLOAD (or CLOAD"NAME"), press Enter, then press play on
+   the cassette. "S" means searching, "F NAME" found.
+   CSAVE: press record on the recorder, then type CSAVE"NAME".
+   Every CSAVE is also kept as a WAV file in the stick's tapes folder
+   (csave-001.wav, csave-002.wav, ...: one file per session).
+
+Tips:
+  - Laptop headset jacks (one combined socket) expect a microphone on a
+    4-pole plug and may not notice an ordinary cassette cable. A USB
+    audio adapter with separate mic/line-in and headphone sockets is the
+    easiest way.
+  - If CLOAD never finds the program, change the player's volume (start
+    around a third) or the input level in the menu.
+  - The PC can't switch the cassette motor (the CoCo's remote plug):
+    start and stop the tape by hand. Programs that stop the motor
+    between parts may need to be paused by hand at that point.
+  - Fast tape loading is switched off while the cassette is on.
+  - greenbox-log.txt has a "Cassette" section if it doesn't work.
+  - CLOAD and CLOADM (machine-language programs) both work from a real
+    tape player or from a WAV played on another computer. CSAVEM
+    hasn't been tested yet.
+
+-----------------------------------------------------------------------
+TROUBLESHOOTING
+-----------------------------------------------------------------------
+
+"No Color Computer ROM images were found"
+    The ROMs must be in the roms folder on the stick, and the files must
+    be named exactly as listed in step 3 (ending in .rom).
+    Windows tip: turn on "File name extensions" in Explorer's View menu,
+    so a file doesn't end up named "bas13.rom.bin" or "bas13.rom.rom".
+
+Picture glitches, or the emulator crashes, on one PC only
+    Open greenbox.env and set GREENBOX_GPU=software. This renders on the CPU
+    instead of the graphics chip's own driver. Then send greenbox-log.txt
+    so the driver problem can be looked at.
+
+The settings menu opens by itself with "The emulator stopped"
+    The emulator crashed or refused to start with the chosen computer
+    (usually a missing ROM). The message shows the end of its log.
+    Choose another computer, or add the ROM and choose "Save and start".
+
+Screen of "@" characters or coloured blocks
+    The emulator is running but has no BASIC ROM for that model. Check
+    that the ROMs match XROAR_MACHINE (coco3 needs coco3.rom).
+
+Black screen / no picture on a particular PC
+    Every boot writes a report to GBOXDATA/greenbox-log.txt about 15 seconds
+    after the emulator starts. Wait 20 seconds, switch the PC off (hold
+    the power button), then open greenbox-log.txt on another computer. It
+    shows the graphics/sound hardware found, the emulator's messages and
+    the kernel log.
+    You can also hold SHIFT while the PC starts (just after the maker's logo) to get
+    the boot menu, and choose "Safe graphics". (The SHIFT trick works on
+    most PCs; some UEFI firmware ignores it. Safe graphics needs the PC
+    to boot the stick in UEFI mode, not Legacy/CSM.)
+
+The PC skips the stick and boots Windows
+    Use the one-time boot menu key (step 5), and disable Secure Boot.
+
+Need a command prompt to look around
+    Hold SHIFT at start-up and choose "Maintenance shell". Type
+    "reboot" when done. The emulator's log is in /run/xroar.log, and
+    "greenbox-diag | less" shows the full hardware report.
+
+
+-----------------------------------------------------------------------
+OPTIONAL - TRY IT IN A WINDOW ON YOUR PC FIRST
+-----------------------------------------------------------------------
+
+    make qemu-stick
+
+This boots a copy of the USB image (build/qemu-stick.img) in a window,
+as if it were the stick. To put your ROMs on that copy:
+
+    mcopy -i build/qemu-stick.img@@1M /path/to/your/roms/*.rom ::/roms/
+
+and to edit its settings:
+
+    mcopy -i build/qemu-stick.img@@1M ::/greenbox.env greenbox.env   (copy out)
+    nano greenbox.env
+    mcopy -o -i build/qemu-stick.img@@1M greenbox.env ::/greenbox.env (copy back)
+
+Close the window to stop it. Without ROMs you will see a message, then a
+screen of garbage characters, which is normal for a CoCo with no BASIC
+ROM. Full QEMU instructions are in TESTING-QEMU.txt.
+
+If it says "QEMU has no window backend installed", run:
+    sudo apt install qemu-system-gui
+
+
+-----------------------------------------------------------------------
+OPTIONAL - CD-ROM, OR BAKING ROMS INTO THE IMAGE
+-----------------------------------------------------------------------
+
+CD-ROM: burn build/output/images/greenbox.iso to a CD or DVD as a disc
+image. A disc can't be written to, so either build your ROMs in (below),
+or put them on a USB stick formatted FAT32 and labelled GBOXDATA, in a
+roms folder, and plug it in before power-on. That stick also keeps your
+settings and gets greenbox-log.txt at every boot.
+    Without a GBOXDATA stick you can still save a log: press Ctrl+Alt+O,
+choose "Save a diagnostic log", plug in any FAT32 or exFAT stick and
+choose "rescan".
+
+Baking ROMs in: copy your .rom files into the project's roms/ folder and
+run "make". The CD and USB images built then both have them built in (they
+do not show up in the stick's own roms folder). Git ignores the roms/
+folder's contents. Images built this way contain copyrighted ROMs: keep
+them for yourself and don't share them. To go back, remove the .rom files
+and run "make" again.
+
+More detail: README.md and docs/ in this folder.
