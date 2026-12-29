@@ -8,9 +8,9 @@ Most people want `greenbox-usb.img`, for a USB stick. You also need to
 [add your own ROM files](#files-you-need-to-add).
 
 GreenBox is a bootable USB stick image (and ISO) for x86 PCs. Write it to
-a stick, copy your ROMs onto it, and boot: the green CoCo screen appears,
-with no desktop, no login and no Linux boot messages. Install it onto the
-PC's own disk and the old PC becomes a CoCo for good.
+a stick, copy your ROMs onto it, and boot: the green CoCo/Dragon screen
+appears, with no desktop, no login and no Linux boot messages. Install it onto
+the PC's own disk and the old PC becomes a CoCo/Dragon for good.
 
 The name comes from the green screen of the Motorola MC6847 video chip
 shared by the CoCo, Dragon, MC-10 and Alice, all built on Motorola's 6809
