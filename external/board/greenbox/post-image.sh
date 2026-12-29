@@ -113,22 +113,29 @@ rm -f "$VFAT"
 "$HOST_DIR/sbin/mkfs.vfat" -F 32 -n GBOXDATA -i c0c0da7a -C "$VFAT" \
 	$(( (USB_IMG_MB - 1) * 1024 )) >/dev/null
 M="-i $VFAT"
+NOTES="$BUILD_DIR/greenbox-notes"
+rm -rf "$NOTES"
+cp -r "$BOARD_DIR/gboxdata" "$NOTES"
+[ -z "${GREENBOX_SHARE:-}" ] || sh "$BOARD_DIR/share-notes.sh" "$NOTES"
 "$HOST_DIR/bin/mmd" $M ::/EFI ::/EFI/BOOT ::/boot ::/boot/grub ::/roms ::/disks
 "$HOST_DIR/bin/mcopy" -m $M "$STAGE/EFI/BOOT/bootx64.efi" ::/EFI/BOOT/BOOTX64.EFI
 "$HOST_DIR/bin/mcopy" -m $M "$STAGE/boot/bzImage" "$STAGE/boot/initrd.img" \
 	"$STAGE/boot/rootfs.sqfs" "$STAGE/boot/greenbox" ::/boot/
 "$HOST_DIR/bin/mcopy" -m $M "$STAGE/boot/grub/grub.cfg" ::/boot/grub/
-"$HOST_DIR/bin/mcopy" -m $M "$BOARD_DIR/gboxdata/greenbox.env" ::/greenbox.env
-"$HOST_DIR/bin/mcopy" -m $M "$BOARD_DIR/gboxdata/README.TXT" ::/README.TXT
-"$HOST_DIR/bin/mcopy" -m $M "$BOARD_DIR/gboxdata/roms-README.TXT" ::/roms/README.TXT
+"$HOST_DIR/bin/mcopy" -m $M "$NOTES/greenbox.env" ::/greenbox.env
+"$HOST_DIR/bin/mcopy" -m $M "$NOTES/README.TXT" ::/README.TXT
+"$HOST_DIR/bin/mcopy" -m $M "$NOTES/roms-README.TXT" ::/roms/README.TXT
 # Free software that comes with the stick (package greenbox-free-disks).
 EXTRA="$BINARIES_DIR/gboxdata-extra"
 if [ -d "$EXTRA" ]; then
 	"$HOST_DIR/bin/mmd" $M ::/disks/drivewire ::/sources
 	"$HOST_DIR/bin/mcopy" -m $M "$EXTRA"/disks/*.dsk ::/disks/
 	"$HOST_DIR/bin/mcopy" -m $M "$EXTRA"/disks/drivewire/* ::/disks/drivewire/
-	"$HOST_DIR/bin/mcopy" -m $M "$EXTRA"/sources/* ::/sources/
-	"$HOST_DIR/bin/mcopy" -D o -m $M "$BOARD_DIR/gboxdata/sources-README.TXT" ::/sources/README.TXT
+	for f in "$EXTRA"/sources/*; do
+		case "${GREENBOX_SHARE:+share}/${f##*/}" in share/hdbdos-*) continue ;; esac
+		"$HOST_DIR/bin/mcopy" -m $M "$f" ::/sources/
+	done
+	"$HOST_DIR/bin/mcopy" -D o -m $M "$NOTES/sources-README.TXT" ::/sources/README.TXT
 fi
 # Hide the system files so they are not deleted by accident from a PC.
 "$HOST_DIR/bin/mattrib" $M +h +s ::/EFI ::/boot

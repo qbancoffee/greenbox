@@ -11,8 +11,61 @@ The name comes from the green screen of the Motorola MC6847 video chip
 shared by the CoCo, Dragon, MC-10 and Alice, all built on Motorola's 6809
 reference design (the MC-10 and Alice use its 6803 cousin).
 
+## Files you need to add
+
+GreenBox comes **without the computers' ROMs**: they are copyrighted. Nothing
+starts until you copy your own into the `roms` folder of the stick (the
+`GBOXDATA` drive). Without them the screen shows only a checkerboard of
+characters. The file names must be exactly these, in lower case.
+
+**To run a computer**
+
+| Computer | Files in `roms` |
+|---|---|
+| CoCo 1, CoCo 2 | `bas13.rom` and `extbas11.rom` |
+| CoCo 3 (NTSC), also with the 6309 | `coco3.rom` |
+| CoCo 3 (PAL), also with the 6309 | `coco3p.rom` |
+| Deluxe CoCo | `deluxe.rom` |
+| Dragon 32 | `d32.rom` |
+| Dragon 64, Tano Dragon | `d64rom1.rom` and `d64rom2.rom` |
+| Dragon 200-E | `d200e_1.rom`, `d200e_2.rom` and `d200e_26.rom` |
+| Dragon Professional | `alpha-boot-v1.0.rom` and `alpha-basic.rom` |
+| Tandy MC-10 | `mc10.rom` |
+| Matra Alice | `alice.rom` |
+
+You only need the files for the computers you want to use. The CoCo 1 and 2
+start with `bas13.rom` if it is there, and otherwise use an older version
+(`bas12.rom`, `bas11.rom`).
+
+**To use floppy disk images** (`.dsk`), add:
+
+| Computer | File |
+|---|---|
+| CoCo 1, 2, 3 | `disk11.rom` (or `disk10.rom`) |
+| Dragon 32, 64, Tano, 200-E | `ddos12a.rom` (DragonDOS) or `sdose6.rom` (SuperDOS) |
+
+**To use DriveWire**, add HDB-DOS for your computer, besides its files from
+the first table. The disk ROMs above are not needed for it.
+
+| Computer | File | DriveWire server speed |
+|---|---|---|
+| CoCo 1 | `hdbdw3cc1.rom` | 38400 |
+| CoCo 2 | `hdbdw3cc2.rom` | 57600 |
+| CoCo 3 | `hdbdw3cc3.rom` | 115200 |
+| Dragon 64, Tano Dragon | `hdbdw3dgnsy6551.rom` | 19200 |
+
+HDB-DOS comes from the [ToolShed project](https://github.com/nitros9project/toolshed).
+If you build GreenBox yourself with `make`, it is built in and you need not
+add it; the images made with `make share` leave it out (see
+[Licensing](#licensing)). You also need a serial port or USB serial adapter,
+a null-modem cable, and a DriveWire server on another computer: see
+[QUICKSTART.txt](QUICKSTART.txt). DriveWire is not available on the other
+computers.
+
+## Overview
+
 * Base: **Buildroot 2026.02 LTS**, Linux 6.18 LTS, BusyBox, eudev
-* Emulator: **XRoar 1.13.1**, plus one patch for the CoCo's serial port, on SDL2 with KMS/DRM (no X11).
+* Emulator: **XRoar 1.13.1**, plus two patches for the built-in serial ports, on SDL2 with KMS/DRM (no X11).
   CoCo 1/2/3 (6809 and 6309), Deluxe CoCo, Dragon 32/64/200-E/Professional,
   Tano Dragon, Tandy MC-10, Matra Alice
 * Boots on **BIOS and UEFI**, from one USB stick that also holds your ROMs,
@@ -226,11 +279,15 @@ an image).
   licences.
 * NitrOS-9 3.3.0 is GPLv2 per its project page; its source ships in
   `sources/`.
-* HDB-DOS is published as open source by the ToolShed project, but has no
-  licence file. It is built from that source, and its source ships in
-  `sources/`. ToolShed's Tandy ROM disassembly is used only at build time
-  to generate the BASIC entry-point addresses, and is never shipped.
-* No ROMs and no commercial software are included.
+* HDB-DOS is published by the ToolShed project without a licence, and more
+  than half of each ROM is identical to Tandy's Disk BASIC. It is built from
+  that source for your own image, but left out by `make share`.
+  ToolShed's Tandy ROM disassembly is used only at build time to generate
+  the BASIC entry-point addresses, and is never shipped.
+* No Tandy or Dragon ROMs and no commercial software are in this repository.
+* `make share` builds images to give to others, in `build/share/`: without the
+  ROMs in `roms/` and without HDB-DOS. DriveWire then needs `hdbdw3*.rom` in
+  the stick's `roms` folder.
 
 ## Source tree
 

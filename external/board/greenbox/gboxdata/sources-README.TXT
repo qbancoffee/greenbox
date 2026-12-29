@@ -11,8 +11,9 @@ Source code of the free software that comes with this stick:
 
   hdbdos-toolshed-2.7.0-src.tar.gz
       HDB-DOS, from ToolShed 2.7.0: the source of the built-in
-      hdbdw3cc1/2/3.rom, hdbdw3dgnsy6551.rom (DriveWire) and hdblba.rom (IDE). Published as open
-      source by the ToolShed project. To rebuild, assemble hdbdos.asm
+      hdbdw3cc1/2/3.rom, hdbdw3dgnsy6551.rom (DriveWire) and hdblba.rom
+      (IDE). Published by the ToolShed project, without a licence; parts
+      are identical to Tandy's Disk BASIC. To rebuild, assemble hdbdos.asm
       with lwasm (lwtools) against the BASIC ROM entry addresses.
       https://github.com/nitros9project/toolshed
 

@@ -1,6 +1,7 @@
 # GreenBox -- top-level build wrapper around Buildroot.
 #
 #   make            fetch Buildroot (pinned), configure, build the ISO
+#   make share      images without ROMs or HDB-DOS, to give to others (build/share)
 #   make qemu       boot the ISO in QEMU (legacy BIOS)
 #   make qemu-efi   boot the ISO in QEMU (UEFI / OVMF)
 #   make qemu-stick boot the single-USB-stick image in QEMU (UEFI)
@@ -19,7 +20,7 @@ ISO          := $(OUT_DIR)/images/greenbox.iso
 
 BR_MAKE = $(MAKE) -C $(BR_DIR) O=$(OUT_DIR) BR2_EXTERNAL=$(TOP)/external BR2_DL_DIR=$(DL_DIR)
 
-.PHONY: all iso buildroot config menuconfig linux-menuconfig busybox-menuconfig rebuild-rootfs \
+.PHONY: all iso share buildroot config menuconfig linux-menuconfig busybox-menuconfig rebuild-rootfs \
 	savedefconfig qemu qemu-efi qemu-stick clean distclean help
 
 all: iso
@@ -37,6 +38,19 @@ config: $(OUT_DIR)/.config
 iso: $(OUT_DIR)/.config
 	$(BR_MAKE)
 	@ls -l $(ISO)
+
+# Your own images are put back afterwards.
+IMG_DIR    := $(OUT_DIR)/images
+SHARE_DIR  := $(TOP)/build/share
+IMAGE_FILES := greenbox.iso greenbox-usb.img
+share: $(OUT_DIR)/.config
+	mkdir -p $(SHARE_DIR)/mine
+	for f in $(IMAGE_FILES); do [ ! -f $(IMG_DIR)/$$f ] || mv -n $(IMG_DIR)/$$f $(SHARE_DIR)/mine/; done
+	GREENBOX_SHARE=1 $(BR_MAKE); s=$$?; \
+	if [ $$s = 0 ]; then for f in $(IMAGE_FILES); do mv -f $(IMG_DIR)/$$f $(SHARE_DIR)/ || s=1; done; fi; \
+	for f in $(IMAGE_FILES); do [ ! -f $(SHARE_DIR)/mine/$$f ] || mv -f $(SHARE_DIR)/mine/$$f $(IMG_DIR)/; done; \
+	rmdir $(SHARE_DIR)/mine; exit $$s
+	@ls -l $(SHARE_DIR)
 
 menuconfig linux-menuconfig busybox-menuconfig: $(OUT_DIR)/.config
 	$(BR_MAKE) $@
@@ -64,4 +78,4 @@ distclean:
 	rm -rf $(TOP)/build
 
 help:
-	@sed -n '2,11p' Makefile
+	@sed -n '2,12p' Makefile

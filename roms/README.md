@@ -10,7 +10,8 @@ Two ways to provide your own:
    They are baked into the image, so that ISO is for your personal use
    only and must not be distributed.
 
-Recognised file names (XRoar):
+All file names, for every computer and for DriveWire, are listed in the main
+[README](../README.md#files-you-need-to-add). The most common:
 
 | File             | Contents                              | Machine        |
 |------------------|---------------------------------------|----------------|

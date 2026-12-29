@@ -14,6 +14,14 @@ for f in greenbox.env README.TXT roms-README.TXT; do
 	install -D -m 0644 "$BR2_EXTERNAL_GREENBOX_PATH/board/greenbox/gboxdata/$f" "$TARGET_DIR/usr/share/greenbox/$f"
 done
 
+# "make share": an image to give to others. No ROMs, and no HDB-DOS: it has no
+# licence, and much of it is identical to Tandy's Disk BASIC.
+SHARE="${GREENBOX_SHARE:-}"
+if [ -n "$SHARE" ]; then
+	rm -rf "$TARGET_DIR/usr/share/greenbox/roms"
+	sh "$BR2_EXTERNAL_GREENBOX_PATH/board/greenbox/share-notes.sh" "$TARGET_DIR/usr/share/greenbox"
+fi
+
 # Boot loader pieces for the installer (greenbox-install): GRUB's MBR code and
 # BIOS core image, the UEFI loader and grub.cfg. Built before post-build.
 BINARIES_DIR="${BINARIES_DIR:-$BASE_DIR/images}"
@@ -40,6 +48,7 @@ mkdir -p "$TARGET_DIR/data" "$TARGET_DIR/media/boot" "$TARGET_DIR/usr/share/xroa
 rm -f "$TARGET_DIR"/usr/share/xroar/roms/*
 baked=0
 for f in "$TOP"/roms/*.[rR][oO][mM]; do
+	[ -z "$SHARE" ] || break
 	[ -f "$f" ] || continue
 	# Lower case: the emulator looks for exact names such as bas13.rom.
 	install -m 0644 "$f" "$TARGET_DIR/usr/share/xroar/roms/$(basename "$f" | tr A-Z a-z)"
@@ -47,6 +56,9 @@ for f in "$TOP"/roms/*.[rR][oO][mM]; do
 done
 [ $baked -eq 0 ] || echo ">>> greenbox: $baked ROM(s) from $TOP/roms built in (NOT for redistribution)"
 
+
+# Unused, and they contain the path of the build directory.
+rm -f "$TARGET_DIR/usr/bin/procan" "$TARGET_DIR"/usr/lib/libstdc++.so.*-gdb.py
 
 # Unused bits that only cost image size.
 rm -rf "$TARGET_DIR/usr/share/man" "$TARGET_DIR/usr/share/doc" \

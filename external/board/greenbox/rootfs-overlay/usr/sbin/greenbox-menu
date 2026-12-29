@@ -377,6 +377,11 @@ menu_serial() {
 		set_var GREENBOX_DRIVEWIRE off
 		set_var GREENBOX_SERIAL off ;;
 	drivewire)
+		r=$(greenbox_drivewire_rom "$XROAR_MACHINE")
+		if ! [ -f /data/roms/$r ] && ! [ -f /usr/share/xroar/roms/$r ] && ! [ -f /usr/share/greenbox/roms/$r ]; then
+			d --msgbox "DriveWire needs HDB-DOS, which is not included. Put $r in the roms folder of the stick. It comes from the ToolShed project: github.com/nitros9project/toolshed" 10 66
+			return
+		fi
 		p=$(pick_port "${GREENBOX_DRIVEWIRE:-off}" "Serial port for DriveWire. Set the DriveWire server to $(greenbox_drivewire_baud "$XROAR_MACHINE") baud.") || return
 		set_var GREENBOX_SERIAL off
 		set_var GREENBOX_DRIVEWIRE "$p" ;;
