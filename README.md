@@ -269,6 +269,23 @@ an image).
 * In QEMU, a root login (no password, development only) is on the serial
   console.
 
+## What the build downloads ready-made
+
+`make` downloads everything it needs by itself, except the ROMs, and checks it
+against known checksums. Almost all of it is source code that is compiled on
+your PC. These parts come ready-made:
+
+| What | Where from |
+|---|---|
+| Hardware firmware, for graphics (Intel, AMD, NVIDIA). The makers publish no source | [linux-firmware 20251011](https://cdn.kernel.org/pub/linux/kernel/firmware/) from kernel.org |
+| Compiler and C/C++ system libraries | [Bootlin toolchain](https://toolchains.bootlin.com/downloads/releases/toolchains/x86-64/tarballs/) x86-64 glibc stable 2025.08-1 ([source](https://toolchains.bootlin.com/downloads/releases/sources/)) |
+| NitrOS-9 disk images | [NitrOS-9 3.3.0](https://sourceforge.net/projects/nitros9/files/releases/v3.3.0/) (source included) |
+| **The computers' ROMs** | **not downloaded**: copy your own, see [Files you need to add](#files-you-need-to-add) |
+
+If you publish images, run `make share` and then `make sources`, and put the
+`greenbox-sources-VERSION.tar` from `build/share/` next to them. It holds the
+source code and licence texts that must go with the images, about 0.5 GB.
+
 ## Licensing
 
 * GreenBox itself (the build configuration, scripts, tools and docs in

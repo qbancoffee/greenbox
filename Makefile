@@ -2,6 +2,7 @@
 #
 #   make            fetch Buildroot (pinned), configure, build the ISO
 #   make share      images without ROMs or HDB-DOS, to give to others (build/share)
+#   make sources    source code and licences to publish with those images
 #   make qemu       boot the ISO in QEMU (legacy BIOS)
 #   make qemu-efi   boot the ISO in QEMU (UEFI / OVMF)
 #   make qemu-stick boot the single-USB-stick image in QEMU (UEFI)
@@ -20,7 +21,7 @@ ISO          := $(OUT_DIR)/images/greenbox.iso
 
 BR_MAKE = $(MAKE) -C $(BR_DIR) O=$(OUT_DIR) BR2_EXTERNAL=$(TOP)/external BR2_DL_DIR=$(DL_DIR)
 
-.PHONY: all iso share buildroot config menuconfig linux-menuconfig busybox-menuconfig rebuild-rootfs \
+.PHONY: all iso share sources buildroot config menuconfig linux-menuconfig busybox-menuconfig rebuild-rootfs \
 	savedefconfig qemu qemu-efi qemu-stick clean distclean help
 
 all: iso
@@ -47,10 +48,15 @@ share: $(OUT_DIR)/.config
 	mkdir -p $(SHARE_DIR)/mine
 	for f in $(IMAGE_FILES); do [ ! -f $(IMG_DIR)/$$f ] || mv -n $(IMG_DIR)/$$f $(SHARE_DIR)/mine/; done
 	GREENBOX_SHARE=1 $(BR_MAKE); s=$$?; \
-	if [ $$s = 0 ]; then for f in $(IMAGE_FILES); do mv -f $(IMG_DIR)/$$f $(SHARE_DIR)/ || s=1; done; fi; \
+	if [ $$s = 0 ]; then for f in $(IMAGE_FILES); do mv -f $(IMG_DIR)/$$f $(SHARE_DIR)/ || s=1; done; \
+		sed 's/^greenbox //' $(OUT_DIR)/target/etc/greenbox-release > $(SHARE_DIR)/VERSION; fi; \
 	for f in $(IMAGE_FILES); do [ ! -f $(SHARE_DIR)/mine/$$f ] || mv -f $(SHARE_DIR)/mine/$$f $(IMG_DIR)/; done; \
 	rmdir $(SHARE_DIR)/mine; exit $$s
 	@ls -l $(SHARE_DIR)
+
+sources: $(OUT_DIR)/.config
+	$(BR_MAKE) legal-info
+	scripts/collect-sources.sh $(TOP)
 
 menuconfig linux-menuconfig busybox-menuconfig: $(OUT_DIR)/.config
 	$(BR_MAKE) $@
@@ -78,4 +84,4 @@ distclean:
 	rm -rf $(TOP)/build
 
 help:
-	@sed -n '2,12p' Makefile
+	@sed -n '2,13p' Makefile
