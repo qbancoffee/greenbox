@@ -31,6 +31,7 @@ built around a Motorola reference design and are related cousins.
 - [Maintenance](#maintenance)
 - [Making the HDB-DOS files](#making-the-hdb-dos-files)
 - [What the build downloads ready-made](#what-the-build-downloads-ready-made)
+- [Credits](#credits)
 - [Licensing](#licensing)
 - [Source tree](#source-tree)
 
@@ -353,6 +354,28 @@ your PC. These parts come ready-made:
 If you publish images, run `make share` and then `make sources`, and put the
 `greenbox-sources-VERSION.tar` from `build/share/` next to them. It holds the
 source code and licence texts that must go with the images, about 0.5 GB.
+
+## Credits
+
+**[XRoar](https://www.6809.org.uk/xroar/) is the work of Ciaran Anscomb.** It
+is the emulator at the heart of GreenBox: every CoCo, Dragon, MC-10 and Alice
+you see on the screen is XRoar. GreenBox only wraps it in a system that boots
+straight into it. Thank you, Ciaran.
+
+GreenBox also builds on:
+
+* [Buildroot](https://buildroot.org/), which builds the whole system, and
+  [Linux](https://www.kernel.org/), [BusyBox](https://busybox.net/) and
+  [GRUB](https://www.gnu.org/software/grub/)
+* [SDL](https://www.libsdl.org/), [Mesa](https://www.mesa3d.org/) and
+  [ALSA](https://www.alsa-project.org/), for the picture, keyboard and sound
+* The [ToolShed](https://github.com/nitros9project/toolshed) project, for
+  HDB-DOS, which makes DriveWire work
+* [lwtools](http://www.lwtools.ca/) by William Astle, the assembler that builds
+  HDB-DOS
+
+These projects are not affiliated with GreenBox. Please report GreenBox
+problems here, not to them.
 
 ## Licensing
 
