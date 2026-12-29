@@ -444,8 +444,7 @@ A small terminal for the Dragon 64:
 (BASIC is slow: it misses characters that arrive close together, as on the
 real machine. Machine code programs keep up.) 3600 and 7200 baud are not
 available. DriveWire works on the Dragon 64 and Tano Dragon, at 19200 baud
-(see above). On the Dragon 200-E it stalled in our test, and on the
-Dragon 32 it is untested; the settings menu does not offer it for either.
+(see above). Dragon 32: untested. Dragon 200-E: stalls.
 
 THE BECKER PORT (Dragon 32, MC-10, Alice)
 
