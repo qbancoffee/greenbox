@@ -55,7 +55,8 @@ To use DriveWire, also copy the HDB-DOS file for your computer into the same
 | CoCo 3 | `hdbdw3cc3.rom` | 115200 |
 | Dragon 64 | `hdbdw3dgnsy6551.rom` | 19200 |
 | Tano Dragon | `hdbdw3dgnsy6551.rom` | 19200 |
-| Dragon 32, Dragon 200-E | DriveWire not available | |
+| Dragon 32 | untested; not offered in the settings menu | |
+| Dragon 200-E | did not work in our test (stalls); not offered in the settings menu | |
 
 The images on the Releases page do not include these files: see
 [Making the HDB-DOS files](#making-the-hdb-dos-files). If you build GreenBox
