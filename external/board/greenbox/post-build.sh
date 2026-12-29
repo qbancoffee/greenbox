@@ -14,8 +14,8 @@ for f in greenbox.env README.TXT roms-README.TXT; do
 	install -D -m 0644 "$BR2_EXTERNAL_GREENBOX_PATH/board/greenbox/gboxdata/$f" "$TARGET_DIR/usr/share/greenbox/$f"
 done
 
-# "make share": an image to give to others. No ROMs, and no HDB-DOS: it has no
-# licence, and much of it is identical to Tandy's Disk BASIC.
+# "make share": an image to give to others. No ROMs, and no HDB-DOS: its
+# licence is not stated.
 SHARE="${GREENBOX_SHARE:-}"
 if [ -n "$SHARE" ]; then
 	rm -rf "$TARGET_DIR/usr/share/greenbox/roms"

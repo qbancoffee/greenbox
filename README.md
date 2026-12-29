@@ -296,9 +296,9 @@ source code and licence texts that must go with the images, about 0.5 GB.
   licences.
 * NitrOS-9 3.3.0 is GPLv2 per its project page; its source ships in
   `sources/`.
-* HDB-DOS is published by the ToolShed project without a licence, and more
-  than half of each ROM is identical to Tandy's Disk BASIC. It is built from
-  that source for your own image, but left out by `make share`.
+* HDB-DOS comes from the ToolShed project, which does not state a licence for
+  it. It is built from source for your own image, but left out by
+  `make share`.
   ToolShed's Tandy ROM disassembly is used only at build time to generate
   the BASIC entry-point addresses, and is never shipped.
 * No Tandy or Dragon ROMs and no commercial software are in this repository.

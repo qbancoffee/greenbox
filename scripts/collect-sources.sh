@@ -45,7 +45,7 @@ for d in "$LEGAL"/sources/*; do
 	case ${d##*/} in
 	linux-firmware-*) ;;                # no source exists; licences below
 	toolchain-external-*) ;;            # compiled; source in toolchain/
-	greenbox-hdbdos-*) ;;               # not in the images; has Tandy's code
+	greenbox-hdbdos-*) ;;               # not in the images
 	greenbox-keys-*|greenbox-serial-*|greenbox-tape-*) ;;    # in greenbox/
 	*) cp -rL "$d" "$W/sources/" ;;
 	esac
