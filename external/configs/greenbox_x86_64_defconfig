@@ -13,7 +13,7 @@ BR2_STRIP_strip=y
 
 # Faster rebuilds. ccache keeps compiled objects in build/ccache, which
 # survives "make clean" (not "make distclean"). Per-package directories let
-# Buildroot build several packages at once: "make -j32" (any number).
+# Buildroot build several packages at once.
 BR2_CCACHE=y
 BR2_CCACHE_DIR="$(BR2_EXTERNAL_GREENBOX_PATH)/../build/ccache"
 BR2_PER_PACKAGE_DIRECTORIES=y

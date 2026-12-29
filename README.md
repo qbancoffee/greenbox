@@ -253,7 +253,6 @@ sudo apt install build-essential git wget cpio unzip rsync bc file \
                  libncurses-dev qemu-system-x86 qemu-system-gui ovmf
 make            # first build: about 2-3 hours on a fast PC (it also builds
                 # LLVM/clang for the build machine); downloads about 1.2 GB
-make -j32       # optional: build several packages at once (any number)
 ```
 
 Compiled objects are cached in `build/ccache` (ccache), so a rebuild after
