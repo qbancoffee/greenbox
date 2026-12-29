@@ -8,7 +8,8 @@ desktop, no login and no Linux.
 Your ROMs, disk images and settings live on the same stick.
 
 You need:
-  * An Ubuntu PC to build on (24.04 tested), with about 25 GB free disk
+  * A Linux PC to build on (tested with Ubuntu 24.04; other versions of
+    Linux may work too), with about 25 GB free disk
   * One USB stick, 1 GB or larger. It gets ERASED.
   * Your own CoCo ROM images. They are copyrighted, so they are NOT
     included.
@@ -64,7 +65,7 @@ On Linux:
      for example "sdb   7.5G  SanDisk ... usb".
      NEVER pick the one your computer runs from (usually sda or nvme0n1).
 
-  b) Unmount it if Ubuntu auto-mounted it (replace sdX with your stick,
+  b) Unmount it if Linux auto-mounted it (replace sdX with your stick,
      e.g. sdb):
 
         sudo umount /dev/sdX?* 2>/dev/null

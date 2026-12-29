@@ -197,7 +197,8 @@ disabled.
 
 ## Building
 
-Host requirements (Ubuntu 24.04):
+Tested with Ubuntu 24.04. Other versions of Linux may work too, but the package
+names can differ:
 
 ```sh
 sudo apt install build-essential git wget cpio unzip rsync bc file \

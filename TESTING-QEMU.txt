@@ -3,7 +3,7 @@
 =======================================================================
 
 QEMU is a PC emulator. It lets you boot the GreenBox in a window
-on your Ubuntu PC, exactly as a real PC would boot the USB stick. You
+on your Linux PC, exactly as a real PC would boot the USB stick. You
 don't need a spare PC and you don't need to write any USB sticks.
 
 All commands are run from the project folder:
@@ -14,6 +14,8 @@ All commands are run from the project folder:
 -----------------------------------------------------------------------
 1. ONE-TIME SETUP
 -----------------------------------------------------------------------
+
+Tested with Ubuntu 24.04; other versions of Linux may work too.
 
     sudo apt install qemu-system-x86 qemu-system-gui ovmf mtools
 
@@ -145,7 +147,7 @@ LOADM"NAME":EXEC or RUN"NAME" to start a program.
   * Ctrl+Alt+G releases the keyboard/mouse back to your desktop.
   * Ctrl+Alt+F toggles QEMU full-screen.
   * The CoCo's own keys (Ctrl+R reset, F12 fast, ...) are listed in
-    QUICKSTART.txt. Some desktop shortcuts may be caught by Ubuntu
+    QUICKSTART.txt. Some desktop shortcuts may be caught by Linux
     before QEMU sees them.
   * Sound plays through your PC's speakers. The script picks QEMU's
     PipeWire, PulseAudio or ALSA output, whichever is installed. To
