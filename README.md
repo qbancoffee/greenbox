@@ -13,8 +13,8 @@ appears, with no desktop, no login and no Linux boot messages. Install it onto
 the PC's own disk and the old PC becomes a CoCo/Dragon for good.
 
 The name comes from the green screen of the Motorola MC6847 video chip
-shared by the CoCo, Dragon, MC-10 and Alice, all built on Motorola's 6809
-reference design (the MC-10 and Alice use its 6803 cousin).
+shared by the CoCo, Dragon, MC-10 and Alice. Most of these computers were
+built around a Motorola reference design and are related cousins.
 
 ## Contents
 
