@@ -28,6 +28,8 @@ SET-UP
   2. GreenBox: Ctrl+Alt+O for the settings menu. Computer: Dragon 64.
   3. Serial > Direct serial port > First USB serial adapter found.
   4. Start the machine.
+  5. Terminal program: set flow control (handshake) to NONE, for all the
+     tests. The speed and the rest are given with each test.
 
 
 TEST 1: PRINTING (Dragon to PC)
@@ -130,6 +132,8 @@ IF SOMETHING FAILS
                        The LLIST hangs: the terminal is closed, or the
                        cable has no CTS (see "Printers" in QUICKSTART.txt).
   Garbage              Speed, data bits or parity differ.
+  Text stops, or       Flow control in the terminal is not set to NONE.
+  nothing can be sent
   Characters missing   In test 4, normal when typing fast. In test 5, a
                        fault: please report it.
 

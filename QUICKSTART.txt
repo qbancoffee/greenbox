@@ -349,7 +349,11 @@ prints at 2400. Set the other end to the same speed as the program.
 A program that receives before it has sent anything may get the first two
 or three characters wrong, until its speed is known (up to 19200 baud).
 
-To another computer, use a NULL-MODEM cable or adapter.
+To another computer, use a NULL-MODEM cable or adapter. In its terminal
+program set FLOW CONTROL (also called handshake) to NONE, not XON/XOFF or
+RTS/CTS. The speed, data bits, parity and stop bits must match the
+program on the CoCo; BASIC's printing starts at 600 baud, 8 data bits, no
+parity, 1 stop bit.
 
 Printers: a real CoCo waits until the printer says it is ready, and so
 does this one. LLIST and PRINT#-2 wait for as long as no printer is
@@ -379,10 +383,11 @@ Computer. A BASIC program then starts on it with five short tests:
         program checks every character
   5     the cable is unplugged and plugged back in while printing
 
-It shows how to set the terminal, asks what you see, and then returns to
-the menu. The results are added to serial-test.txt on the stick: send that
-file when you report a problem. Ctrl+Alt+O stops the test at any time; the
-results so far are kept. Your settings are not changed.
+It shows how to set the terminal (flow control: none), asks what you see,
+and then returns to the menu. The results are added to serial-test.txt on
+the stick: send that file when you report a problem. Ctrl+Alt+O stops the
+test at any time; the results so far are kept. Your settings are not
+changed.
 
 DRIVEWIRE
 
@@ -437,7 +442,8 @@ Dragon's own RS-232 port. As on a real Dragon 64:
   - printing waits while the other end is off or busy (CTS, pin 8 of a
     9-pin plug); see "Printers" above for devices without that signal.
 
-A small terminal for the Dragon 64:
+A small terminal for the Dragon 64 (set the other computer's to 9600 baud,
+8 data bits, no parity, 1 stop bit, flow control none):
 
     10 POKE &HFF07,30:POKE &HFF06,11
     20 A$=INKEY$:IF A$<>"" THEN POKE &HFF04,ASC(A$)

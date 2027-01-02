@@ -368,11 +368,11 @@ menu_serial_test() {
 	[ "$cur" = off ] && cur=${GREENBOX_DRIVEWIRE:-off}
 	p=$(pick_port "$cur" "Test: which serial port of this PC?") || return
 	d --title "Serial port test: $(machine_name "$XROAR_MACHINE")" --yes-label "Start" --no-label "Cancel" --yesno "\
-You need another computer with a serial terminal program, connected to this PC with a null-modem cable. Close any DriveWire server there: it holds the port.
+You need another computer with a serial terminal program, connected to this PC with a null-modem cable. Close any DriveWire server there: it holds the port. Set flow control (handshake) to NONE in the terminal program.
 
 The emulated computer runs a BASIC program with 5 short tests. It says how to set the terminal and asks what you see. Allow about 5 minutes.
 
-Ctrl+Alt+O stops the test. The results are saved in serial-test.txt on the stick." 16 70 || return
+Ctrl+Alt+O stops the test. The results are saved in serial-test.txt on the stick." 17 70 || return
 	echo "$p" > /run/greenbox-serial-test
 	START_NOW=1
 }

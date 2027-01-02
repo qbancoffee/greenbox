@@ -608,3 +608,8 @@ at the user's request; the save and load tests above repeated, same results.
 
 T430 with this image (user, 2027-01-01): CSAVEM to the cassette and CLOADM back
 work, with the cassette always connected and no cassette setting.
+
+T430 (user, 2027-01-01): volume keys work on the USB adapter, settings stay
+after the menu, and the guided serial test worked. It didn't say what to set
+flow control to; the test, menu and guides now say "none" (GreenBox watches CTS
+itself and never uses XON/XOFF).
