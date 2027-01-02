@@ -2,6 +2,13 @@
 
 **Turn an old PC into a dedicated Tandy Color Computer or Dragon.**
 
+[![A ThinkPad T430 laptop running GreenBox as a CoCo 2, showing the green Extended Color BASIC screen, with a cassette recorder, tapes and a USB serial adapter connected](docs/images/greenbox_booted_coco.jpg)](https://youtu.be/hj5xFFtlT28)
+
+*A ThinkPad T430 running as a CoCo 2, with a real cassette recorder and a USB
+serial adapter.*
+
+**[▶ Watch it load a program from a real cassette](https://youtu.be/hj5xFFtlT28)** (YouTube)
+
 ### [⬇ Download the latest release for testing](https://github.com/qbancoffee/greenbox/releases)
 
 Most people want `greenbox-usb.img`, for a USB stick. You also need to
@@ -194,6 +201,7 @@ to real CoCo hardware, is on hold until the adapter hardware is built.
   `GBOXDATA/serial-test.txt`.
 * **Cassette through the sound card**, always connected: CLOAD/CLOADM from a real cassette
   player or a WAV played on another computer; CSAVE to a recorder.
+  [Video](https://youtu.be/hj5xFFtlT28).
 * **Free software on the stick**: NitrOS-9 3.3.0 boot disks for every
   machine (`disks/`), their DriveWire versions (`disks/drivewire/`), and
   the source code of the free software included (`sources/`).
