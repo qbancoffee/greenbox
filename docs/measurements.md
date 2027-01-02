@@ -613,3 +613,11 @@ T430 (user, 2027-01-01): volume keys work on the USB adapter, settings stay
 after the menu, and the guided serial test worked. It didn't say what to set
 flow control to; the test, menu and guides now say "none" (GreenBox watches CTS
 itself and never uses XON/XOFF).
+
+## Volume box keys (2027-01-01, QEMU)
+
+The menu's volume box said left/right, but these only moved between its
+buttons, and up made it quieter (dialog's defaults). Now right/up is louder and
+left/down quieter (usr/lib/greenbox/dialogrc, used for this box only). Checked:
+each arrow key, Enter saves, Tab to Cancel doesn't. The Graphics box is wider,
+so its first choice is no longer cut off. Version 1.1 still has both mistakes.

@@ -473,7 +473,7 @@ menu_keyboard() {
 }
 
 menu_volume() {
-	v=$(d --rangebox "Sound volume (left/right arrows, then Enter)" 7 60 0 100 "${GREENBOX_VOLUME:-80}") &&
+	v=$(DIALOGRC=/usr/lib/greenbox/dialogrc d --rangebox "Sound volume (arrow keys, then Enter)" 7 60 0 100 "${GREENBOX_VOLUME:-80}") &&
 		set_var GREENBOX_VOLUME "$v"
 }
 
@@ -504,7 +504,7 @@ EOF
 }
 
 menu_graphics() {
-	g=$(d --default-item "${GREENBOX_GPU:-auto}" --menu "Graphics rendering:" 10 64 2 \
+	g=$(d --default-item "${GREENBOX_GPU:-auto}" --menu "Graphics rendering:" 10 70 2 \
 		auto "Use the graphics card when it has a driver (normal)" \
 		software "CPU only: try this if the picture is wrong") && set_var GREENBOX_GPU "$g"
 }

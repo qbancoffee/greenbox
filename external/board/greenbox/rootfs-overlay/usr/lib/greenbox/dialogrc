@@ -1,0 +1,6 @@
+# Volume box of the settings menu: right/up louder, left/down quieter.
+# (By default left/right only move between the buttons, and up is quieter.)
+bindkey rangebox RIGHT ITEM_NEXT
+bindkey rangebox UP ITEM_NEXT
+bindkey rangebox LEFT ITEM_PREV
+bindkey rangebox DOWN ITEM_PREV
