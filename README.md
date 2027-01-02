@@ -7,7 +7,10 @@
 *A ThinkPad T430 running as a CoCo 2, with a real cassette recorder and a USB
 serial adapter.*
 
-**[▶ Watch it load a program from a real cassette](https://youtu.be/hj5xFFtlT28)** (YouTube)
+**Videos** (YouTube)
+
+* [▶ Loading a BASIC program from a real cassette with CLOAD](https://youtu.be/hj5xFFtlT28)
+* [▶ Loading "The King" from its original cassette with CLOADM](https://youtu.be/mXLiYlES-o4)
 
 ### [⬇ Download the latest release for testing](https://github.com/qbancoffee/greenbox/releases)
 
@@ -201,7 +204,7 @@ to real CoCo hardware, is on hold until the adapter hardware is built.
   `GBOXDATA/serial-test.txt`.
 * **Cassette through the sound card**, always connected: CLOAD/CLOADM from a real cassette
   player or a WAV played on another computer; CSAVE to a recorder.
-  [Video](https://youtu.be/hj5xFFtlT28).
+  Videos: [CLOAD](https://youtu.be/hj5xFFtlT28), [CLOADM](https://youtu.be/mXLiYlES-o4).
 * **Free software on the stick**: NitrOS-9 3.3.0 boot disks for every
   machine (`disks/`), their DriveWire versions (`disks/drivewire/`), and
   the source code of the free software included (`sources/`).
