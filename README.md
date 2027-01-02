@@ -60,9 +60,10 @@ built around a Motorola reference design and are related cousins.
    sudo dd if=greenbox-usb.img of=/dev/sdX bs=4M conv=fsync
    ```
 
-3. **Copy your ROMs.** Plug the stick in again and copy
-   [your ROM files](#files-you-need-to-add) into the `roms` folder of the
-   `GBOXDATA` drive. Eject it properly.
+3. **Copy your ROMs.** Once the image is written, remove the stick and plug it
+   back in, so that the PC sees its new contents. It shows up as a drive called
+   `GBOXDATA`. Copy [your ROM files](#files-you-need-to-add) into its `roms`
+   folder, then eject it properly.
 4. **Boot the PC from the stick.** Turn Secure Boot off in the BIOS/UEFI
    settings, then pick the stick in the PC's boot menu (usually F12, F11, F8,
    Esc or F9).
