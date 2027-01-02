@@ -11,7 +11,7 @@ serial adapter.*
 
 * [▶ Loading a BASIC program from a real cassette with CLOAD](https://youtu.be/hj5xFFtlT28)
 * [▶ Loading "The King" from its original cassette with CLOADM](https://youtu.be/mXLiYlES-o4)
-* [▶ A tour of the settings menu](docs/video/greenbox-menu-tour.mp4) (2 minutes, no sound)
+* [▶ A tour of the settings menu](https://youtu.be/fzHinaB8qns) (2 minutes, no sound)
 
 ### [⬇ Download the latest release for testing](https://github.com/qbancoffee/greenbox/releases)
 
