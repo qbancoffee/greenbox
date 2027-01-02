@@ -7,10 +7,11 @@
 *A ThinkPad T430 running as a CoCo 2, with a real cassette recorder and a USB
 serial adapter.*
 
-**Videos** (YouTube)
+**Videos**
 
 * [▶ Loading a BASIC program from a real cassette with CLOAD](https://youtu.be/hj5xFFtlT28)
 * [▶ Loading "The King" from its original cassette with CLOADM](https://youtu.be/mXLiYlES-o4)
+* [▶ A tour of the settings menu](docs/video/greenbox-menu-tour.mp4) (2 minutes, no sound)
 
 ### [⬇ Download the latest release for testing](https://github.com/qbancoffee/greenbox/releases)
 
