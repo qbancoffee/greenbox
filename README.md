@@ -15,7 +15,7 @@ serial adapter.*
 
 ### [⬇ Download the latest release for testing](https://github.com/qbancoffee/greenbox/releases)
 
-Most people want `greenbox-usb.img`, for a USB stick. You also need to
+You may want to start with `greenbox-usb.img`, for a USB stick. You also need to
 [add your own ROM files](#files-you-need-to-add).
 
 GreenBox is a bootable USB stick image (and ISO) for x86 PCs. Write it to
