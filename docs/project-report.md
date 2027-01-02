@@ -50,7 +50,7 @@ Older sticks and installs are converted automatically.
 The stick holds the user's files in plain folders (`roms`, `disks`,
 `profiles`) and every setting in one text file, `greenbox.env`, so
 everything can also be managed from Windows, macOS or Linux. Details are
-in `QUICKSTART.txt`.
+in `MANUAL.txt`.
 
 ## 3. Architecture
 
@@ -259,7 +259,7 @@ Dragon 64, and HDB-DOS saving a file through the DriveWire protocol.
 | Profiles, update copying new ROMs, MC-10 and Alice | works |
 | NitrOS-9 on the 6309 CoCo 3 | works with the correct image |
 | AMD Radeon RX 7600, amdgpu (Gigabyte B550M, Ryzen 5 5500F) | picture and sound work (sound after the fix) |
-| Not yet tried: NVIDIA as the display GPU, import, iris on the T430 | — |
+| Not yet tried: NVIDIA as the display GPU, import, a real serial printer, iris on the T430 | — |
 
 ## 8. Numbers
 

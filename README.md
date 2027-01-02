@@ -29,7 +29,7 @@ built around a Motorola reference design and are related cousins.
 
 ## Contents
 
-- [Getting started](#getting-started)
+- [Quick start](#quick-start)
 - [Files you need to add](#files-you-need-to-add)
 - [Overview](#overview)
 - [Why this exists](#why-this-exists)
@@ -46,7 +46,7 @@ built around a Motorola reference design and are related cousins.
 - [Licensing](#licensing)
 - [Source tree](#source-tree)
 
-## Getting started
+## Quick start
 
 1. **Get the image.** Download `greenbox-usb.img` from the
    [Releases page](https://github.com/qbancoffee/greenbox/releases), or
@@ -69,7 +69,22 @@ built around a Motorola reference design and are related cousins.
 5. **Choose the computer.** It starts as a CoCo 2. For another one, press
    Ctrl+Alt+O to open the settings menu.
 
-More detail on each step: [QUICKSTART.txt](QUICKSTART.txt).
+Leave the stick plugged in while it runs. To turn the PC off, just switch it
+off (wait a second after a SAVE).
+
+| Key | What it does |
+|---|---|
+| Ctrl+Alt+O | settings menu (stops the emulated computer) |
+| Ctrl+R / Ctrl+Shift+R | reset / power-cycle the emulated computer |
+| Ctrl+Z | keys by position (games) or as printed on your keyboard (typing) |
+| Volume keys, or Ctrl+Alt+Up/Down | volume |
+
+To run without the stick, choose "Install onto this PC's disk" in the settings
+menu. **This erases the whole disk.**
+
+The [user manual](MANUAL.txt) covers each step in detail, and also disks,
+profiles, cassettes, serial and DriveWire, gamepads, NitrOS-9 and
+troubleshooting.
 
 ## Files you need to add
 
@@ -117,7 +132,7 @@ The images on the Releases page do not include these files: see
 [Making the HDB-DOS files](#making-the-hdb-dos-files). If you build GreenBox
 yourself with `make`, they are built in. DriveWire also needs a serial port or
 USB serial adapter, a null-modem cable, and a DriveWire server on another
-computer: see [QUICKSTART.txt](QUICKSTART.txt).
+computer: see [MANUAL.txt](MANUAL.txt).
 
 ## Overview
 
@@ -134,7 +149,8 @@ How it's built, from the emulated computer down to the real devices:
 
 [![Diagram: the PC boots Linux and starts XRoar, whose screen, keys, sound, cassette port, serial port and disks each connect through software and Linux drivers to the PC's hardware](docs/images/architecture.svg)](docs/images/architecture.svg)
 
-New here? Read [QUICKSTART.txt](QUICKSTART.txt). The full write-up of the
+New here? Start with the [Quick start](#quick-start); the details are in the
+[user manual](MANUAL.txt). The full write-up of the
 project (what was built, problems solved, decisions, test results) is in
 [docs/project-report.md](docs/project-report.md).
 
@@ -199,7 +215,8 @@ to real CoCo hardware, is on hold until the adapter hardware is built.
   `DLOAD` and printers, through a USB serial adapter or a serial
   port built into the PC. For the other computers, a simpler substitute
   offers BASIC printing and a two-way channel for your own programs. The
-  RS-232 Pak is not emulated.
+  RS-232 Pak is not emulated. Serial communication works on real hardware,
+  but [no real printer has been tried yet](#help-wanted-a-serial-printer).
 * **Guided serial port test** in the menu: a BASIC program on the emulated
   computer explains each step, checks the data, and leaves a report in
   `GBOXDATA/serial-test.txt`.
@@ -249,9 +266,19 @@ Also confirmed on real hardware: DriveWire 4 over a USB serial adapter
 (CoCo 2), a PDP Xbox One controller, CLOAD and CLOADM from a cassette
 player and from WAV files, CSAVE and CSAVEM to a cassette recorder, profiles, the update copying new ROMs, the
 MC-10 and Alice, and the menu volume fix. Not yet tried on real hardware:
-NVIDIA as the display GPU, import. QEMU (BIOS and
+NVIDIA as the display GPU, import, a real printer. QEMU (BIOS and
 UEFI, ISO and USB) is tested for every change. UEFI Secure Boot must be
 disabled.
+
+### Help wanted: a serial printer
+
+Serial communication works on real hardware: DriveWire, and `LLIST` to a
+terminal program on another computer. Printing to a real printer has not been
+tested, because we don't have one. If you have a serial printer and try it,
+please [open an issue](https://github.com/qbancoffee/greenbox/issues) with the
+printer, the serial adapter and the computer you chose in GreenBox, and whether
+it worked, so we can list it as tested. `MANUAL.txt` explains the setup
+under "SERIAL: PRINTERS, MODEMS, DRIVEWIRE".
 
 ## Building
 

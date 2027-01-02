@@ -91,7 +91,7 @@ or all at once:
 
     mcopy -i build/qemu-stick.img@@1M /path/to/roms/*.rom ::/roms/
 
-The file names must be exactly as listed in QUICKSTART.txt, step 3
+The file names must be exactly as listed in MANUAL.txt, step 3
 (bas13.rom, extbas11.rom, disk11.rom, coco3.rom, coco3p.rom).
 
 Check what's there:
@@ -118,7 +118,7 @@ In nano, put a # in front of the active XROAR_MACHINE line and remove
 the # in front of the one you want (e.g. coco3). Ctrl+O, Enter saves;
 Ctrl+X exits. Then boot again with  make qemu-stick .
 
-The model list is in QUICKSTART.txt, step 4.
+The model list is in MANUAL.txt, step 4.
 
 
 -----------------------------------------------------------------------
@@ -147,7 +147,7 @@ LOADM"NAME":EXEC or RUN"NAME" to start a program.
   * Ctrl+Alt+G releases the keyboard/mouse back to your desktop.
   * Ctrl+Alt+F toggles QEMU full-screen.
   * The CoCo's own keys (Ctrl+R reset, F12 fast, ...) are listed in
-    QUICKSTART.txt. Some desktop shortcuts may be caught by Linux
+    MANUAL.txt. Some desktop shortcuts may be caught by Linux
     before QEMU sees them.
   * Sound plays through your PC's speakers. The script picks QEMU's
     PipeWire, PulseAudio or ALSA output, whichever is installed. To

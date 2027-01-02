@@ -1,5 +1,5 @@
 =======================================================================
-  GREENBOX  -  QUICK START
+  GREENBOX  -  USER MANUAL
 =======================================================================
 
 What you get: ONE USB stick that boots a PC straight into a Tandy Color
@@ -7,15 +7,33 @@ Computer (CoCo 1, 2 or 3), or a Dragon, MC-10 or Alice. There is no
 desktop, no login and no Linux.
 Your ROMs, disk images and settings live on the same stick.
 
+In a hurry? The "Quick start" section of README.md has the short version.
+This manual explains each step and every feature in detail.
+
+CONTENTS (search for a title to jump to it)
+
+  STEP 1 - GET THE IMAGE
+  STEP 2 - WRITE THE IMAGE TO THE USB STICK
+  STEP 3 - COPY YOUR ROMS ONTO THE STICK
+  STEP 4 - CHOOSE THE TYPE OF COCO (greenbox.env)
+  STEP 5 - BOOT THE PC
+  SETTINGS MENU
+  INSTALLING ONTO THE PC'S OWN DISK (NO STICK NEEDED)
+  USEFUL KEYS WHILE RUNNING
+  SERIAL: PRINTERS, MODEMS, DRIVEWIRE
+  NITROS-9 (OS-9) - INCLUDED ON THE STICK
+  CASSETTES THROUGH THE SOUND CARD (CLOAD / CSAVE)
+  TROUBLESHOOTING
+  OPTIONAL - TRY IT IN A WINDOW ON YOUR PC FIRST
+  OPTIONAL - CD-ROM, OR BAKING ROMS INTO THE IMAGE
+
 You need:
-  * A Linux PC to build on (tested with Ubuntu 24.04; other versions of
-    Linux may work too), with about 25 GB free disk
   * One USB stick, 1 GB or larger. It gets ERASED.
   * Your own CoCo ROM images. They are copyrighted, so they are NOT
     included.
 
 The steps, in order:
-  1. Build the image
+  1. Get the image (download it, or build it)
   2. Write it to the USB stick
   3. Copy your ROMs onto the stick
   4. Choose the type of CoCo
@@ -25,8 +43,16 @@ The steps, in order:
 
 
 -----------------------------------------------------------------------
-STEP 1 - BUILD THE IMAGE
+STEP 1 - GET THE IMAGE
 -----------------------------------------------------------------------
+
+Easiest: download greenbox-usb.img from
+https://github.com/qbancoffee/greenbox/releases and go to step 2.
+
+OR BUILD IT YOURSELF
+
+You need a Linux PC (tested with Ubuntu 24.04; other versions of Linux
+may work too) with about 25 GB free disk.
 
 One-time setup of build tools:
 
@@ -70,9 +96,11 @@ On Linux:
 
         sudo umount /dev/sdX?* 2>/dev/null
 
-  c) Write the image to the WHOLE device (sdb, not sdb1):
+  c) Write the image to the WHOLE device (sdb, not sdb1). Run this in
+     the folder that holds the image (build/output/images if you built
+     it yourself):
 
-        sudo dd if=build/output/images/greenbox-usb.img of=/dev/sdX \
+        sudo dd if=greenbox-usb.img of=/dev/sdX \
                 bs=4M conv=fsync status=progress
         sync
 
@@ -366,6 +394,10 @@ printer routine that checks for the printer will wait forever.
 
 The CoCo ends lines with a carriage return only; set the printer to add
 line feeds if every line prints on top of the last.
+
+Not tested yet: serial communication works on real hardware, but nobody
+has tried a real printer. If you have one, please tell us how it went at
+https://github.com/qbancoffee/greenbox/issues so we can list it as tested.
 
 As on a real CoCo, a program that is busy (e.g. scrolling) can miss
 characters at higher speeds, and sound may send stray characters. The

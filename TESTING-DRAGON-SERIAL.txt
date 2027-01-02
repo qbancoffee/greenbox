@@ -130,7 +130,7 @@ IF SOMETHING FAILS
 -----------------------------------------------------------------------
   Nothing arrives      Test 1: was POKE 1023,1 typed? It is lost at reset.
                        The LLIST hangs: the terminal is closed, or the
-                       cable has no CTS (see "Printers" in QUICKSTART.txt).
+                       cable has no CTS (see "Printers" in MANUAL.txt).
   Garbage              Speed, data bits or parity differ.
   Text stops, or       Flow control in the terminal is not set to NONE.
   nothing can be sent
