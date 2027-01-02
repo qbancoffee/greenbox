@@ -10,6 +10,9 @@
 #                                     CARD,DEV|kind|connected|description
 #   greenbox-sound-out apply SETTING  write /etc/asound.conf for SETTING
 #                                     (GREENBOX_SOUND) and print CARD,DEV
+#   greenbox-sound-out input          the card to record the cassette from: the
+#                                     one applied, or if it has no input
+#                                     (HDMI), the first card that has
 #
 # SETTING is "auto" (the default) or CARD[,DEV], where CARD is the card's id
 # (as in /proc/asound/cards, e.g. Generic, HDMI, PCH) or its number. auto
@@ -17,7 +20,7 @@
 # else an HDMI/DisplayPort output with a monitor connected, else the first
 # output there is.
 #
-# HDMI outputs have no volume control in hardware. For them a software
+# HDMI outputs and many USB adapters have no volume control in hardware. For them a software
 # volume control named Master is added, so the volume keys and the menu's
 # volume setting work the same way on every output.
 
@@ -88,9 +91,12 @@ apply() {
 	set -- $(pick "$1") || { rm -f "$CONF"; return 0; }
 	[ $# -eq 3 ] || { rm -f "$CONF"; return 0; }
 	n=$1; dev=$2; id=$3
-	# A hardware volume control (Master or PCM) on the card? HDMI has none.
+	# A hardware volume control (Master or PCM) on the card? HDMI and many
+	# USB adapters have none. Look for the full names: the software control
+	# made below is just "Master" and stays until power-off, so it must not
+	# be taken for a hardware one at the next emulator start.
 	vol=
-	amixer -c "$n" sget Master >/dev/null 2>&1 || amixer -c "$n" sget PCM >/dev/null 2>&1 || vol=1
+	amixer -c "$n" controls 2>/dev/null | grep -q -e "name='Master Playback Volume'" -e "name='PCM Playback Volume'" || vol=1
 	{
 		echo "# Written by greenbox-sound-out at each emulator start: do not edit."
 		echo "# Output: card $n ($id), device $dev"
@@ -119,8 +125,17 @@ apply() {
 	echo "$id,$dev"
 }
 
+input() {
+	for c in "$A/$(cut -d, -f1 /run/greenbox-sound.out 2>/dev/null)" $A/card[0-9]*; do
+		ls -d "$c"/pcm[0-9]*c >/dev/null 2>&1 || continue
+		cat "$c/id"
+		return
+	done
+}
+
 case "$1" in
 list) list ;;
 apply) apply "$2" ;;
-*) echo "usage: $0 list | apply auto|CARD[,DEV]" >&2; exit 1 ;;
+input) input ;;
+*) echo "usage: $0 list | apply auto|CARD[,DEV] | input" >&2; exit 1 ;;
 esac

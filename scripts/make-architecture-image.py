@@ -55,7 +55,7 @@ ROWS = [
         (1, "SDL2 + Mesa", ["draws straight to", "the screen, no desktop"]),
         (1, "SDL2", ["greenbox-keys adds the", "menu and volume keys"]),
         (1, "SDL2", ["sound output"]),
-        (1, "libgreenbox-tape", ["cassette to and from", "the sound card"]),
+        (1, "XRoar patch", ["cassette to and from", "the sound card"]),
         (1, "XRoar patches", ["or Becker port + socat", "(Dragon 32, MC-10, Alice)"]),
         (1, "/data", ["the GBOXDATA drive"])]),
     (["Linux kernel", "drivers"], 550, 104, "#d6e6f7", "#f3f9ff", "#2f6da8", [

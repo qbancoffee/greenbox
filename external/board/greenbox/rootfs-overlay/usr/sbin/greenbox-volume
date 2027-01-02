@@ -1,15 +1,44 @@
 #!/bin/sh
-# greenbox-volume up|down|mute: change the sound volume while the emulator runs
+# greenbox-volume up|down|mute|flush: change the sound volume while the emulator runs
 # (called by greenbox-hotkey for the volume keys and Ctrl+Alt+Up/Down).
 # Steps of 5 on the same loudness-mapped scale as GREENBOX_VOLUME (see
 # greenbox-audio). The new level is written to GBOXDATA/greenbox.env 2 s after the
 # last change, so it is kept for the next boot without a write per press.
+# "flush" writes a level still waiting for those 2 s now (used before the
+# settings are read).
 STEP=5
+PENDING=/run/greenbox-volume.pending
+
+write_level() {
+	VOL=$(cat $PENDING 2>/dev/null)
+	rm -f $PENDING
+	F=/data/greenbox.env
+	[ -n "$VOL" ] && [ -w "$F" ] || return 0
+	if grep -q '^GREENBOX_VOLUME=' "$F"; then
+		sed -i "s/^GREENBOX_VOLUME=[0-9]*/GREENBOX_VOLUME=$VOL/" "$F"
+	else
+		printf 'GREENBOX_VOLUME=%s\r\n' "$VOL" >> "$F"
+	fi
+	sync
+}
+[ "$1" = flush ] && { write_level; exit 0; }
+
 for c in /proc/asound/card[0-9]*; do
 	[ -d "$c" ] || continue
 	n=${c##*card}
 	ctl=Master
 	amixer -c "$n" sget Master >/dev/null 2>&1 || ctl=PCM
+	# The software volume has no mute switch: remember the level, set 0.
+	was=/run/greenbox-mute.$n
+	if [ -f $was ]; then
+		amixer -q -c "$n" sset "$ctl" "$(cat $was)" 2>/dev/null
+		rm -f $was
+		[ "$1" = mute ] && continue
+	elif [ "$1" = mute ] && ! amixer -c "$n" sget "$ctl" 2>/dev/null | grep -q 'Capabilities:.*pswitch'; then
+		amixer -c "$n" sget "$ctl" 2>/dev/null | sed -n 's/^  Front Left: \(Playback \)*\([0-9]*\) .*/\2/p' > $was
+		[ -s $was ] && amixer -q -c "$n" sset "$ctl" 0 2>/dev/null || rm -f $was
+		continue
+	fi
 	case "$1" in
 	up) amixer -q -M -c "$n" sset "$ctl" playback "$STEP%+" unmute 2>/dev/null ;;
 	down) amixer -q -M -c "$n" sset "$ctl" playback "$STEP%-" 2>/dev/null ;;
@@ -23,20 +52,13 @@ done
 VOL=$(amixer -M sget Master 2>/dev/null || amixer -M sget PCM 2>/dev/null)
 VOL=$(echo "$VOL" | sed -n 's/.*\[\([0-9]*\)%\].*/\1/p' | head -n1)
 [ -n "$VOL" ] || exit 0
-echo "$VOL" > /run/greenbox-volume.pending
+echo "$VOL" > $PENDING
 STAMP=$(cat /proc/uptime)
 echo "$STAMP" > /run/greenbox-volume.stamp
 (
 	sleep 2
 	# Only the last change in a burst of presses writes the file.
 	[ "$(cat /run/greenbox-volume.stamp 2>/dev/null)" = "$STAMP" ] || exit 0
-	F=/data/greenbox.env
-	[ -w "$F" ] || exit 0
-	if grep -q '^GREENBOX_VOLUME=' "$F"; then
-		sed -i "s/^GREENBOX_VOLUME=[0-9]*/GREENBOX_VOLUME=$VOL/" "$F"
-	else
-		printf 'GREENBOX_VOLUME=%s\r\n' "$VOL" >> "$F"
-	fi
-	sync
+	write_level
 ) </dev/null >/dev/null 2>&1 &
 exit 0

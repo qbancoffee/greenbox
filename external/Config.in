@@ -1,7 +1,6 @@
 menu "GreenBox"
 source "$BR2_EXTERNAL_GREENBOX_PATH/package/xroar/Config.in"
 source "$BR2_EXTERNAL_GREENBOX_PATH/package/greenbox-keys/Config.in"
-source "$BR2_EXTERNAL_GREENBOX_PATH/package/greenbox-tape/Config.in"
 source "$BR2_EXTERNAL_GREENBOX_PATH/package/greenbox-serial/Config.in"
 source "$BR2_EXTERNAL_GREENBOX_PATH/package/greenbox-free-disks/Config.in"
 source "$BR2_EXTERNAL_GREENBOX_PATH/package/greenbox-hdbdos/Config.in"

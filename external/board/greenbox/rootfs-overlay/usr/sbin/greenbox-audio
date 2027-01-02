@@ -9,6 +9,8 @@
 # Mic/line-in/beep are left alone so the speakers do not pick up feedback.
 VOL=${GREENBOX_VOLUME:-80}
 
+rm -f /run/greenbox-mute.*	# the levels are set afresh below
+
 # Which output the emulator plays on (GREENBOX_SOUND): ALSA's default device.
 /usr/sbin/greenbox-sound-out apply "${GREENBOX_SOUND:-auto}" > /run/greenbox-sound.out 2>&1
 for c in /proc/asound/card[0-9]*; do
@@ -32,31 +34,22 @@ for c in /proc/asound/card[0-9]*; do
 	done
 done
 
-# Cassette input (GREENBOX_TAPE=on): recording comes up muted. Turn capture on
-# at GREENBOX_TAPE_LEVEL on the cassette card (or every card), with the mic
-# boost low: a cassette player's output is much louder than a microphone.
-if [ "${GREENBOX_TAPE:-off}" = on ]; then
-	LEVEL=${GREENBOX_TAPE_LEVEL:-50}
-	for c in /proc/asound/card[0-9]*; do
-		[ -d "$c" ] || continue
-		n=${c##*card}
-		if [ -n "$GREENBOX_TAPE_CARD" ] && [ "$GREENBOX_TAPE_CARD" != "$n" ] &&
-		   [ "$GREENBOX_TAPE_CARD" != "$(cat "$c/id" 2>/dev/null)" ]; then
-			continue
-		fi
-		amixer -c "$n" scontrols 2>/dev/null |
-			sed -n "s/^Simple mixer control '\(.*\)',\([0-9]*\)$/\1,\2/p" |
-		while IFS= read -r ctl; do
-			case "${ctl%,*}" in
-			Capture|Mic|"Line"|"Line In"|"Rear Mic"|"Front Mic"|"Internal Mic")
-				amixer -q -M -c "$n" sset "$ctl" capture "$LEVEL%" cap 2>/dev/null ||
-					amixer -q -c "$n" sset "$ctl" cap 2>/dev/null
-				;;
-			*Boost*)
-				amixer -q -c "$n" sset "$ctl" 0 2>/dev/null
-				;;
-			esac
-		done
-	done
-fi
+# Cassette input: recording comes up muted. Turn capture on
+# at GREENBOX_TAPE_LEVEL on the card it records from, with the mic boost low:
+# a cassette player's output is much louder than a microphone.
+LEVEL=${GREENBOX_TAPE_LEVEL:-50}
+c=$(/usr/sbin/greenbox-sound-out input)
+[ -n "$c" ] && amixer -c "$c" scontrols 2>/dev/null |
+	sed -n "s/^Simple mixer control '\(.*\)',\([0-9]*\)$/\1,\2/p" |
+while IFS= read -r ctl; do
+	case "${ctl%,*}" in
+	Capture|Mic|"Line"|"Line In"|"Rear Mic"|"Front Mic"|"Internal Mic")
+		amixer -q -M -c "$c" sset "$ctl" capture "$LEVEL%" cap 2>/dev/null ||
+			amixer -q -c "$c" sset "$ctl" cap 2>/dev/null
+		;;
+	*Boost*)
+		amixer -q -c "$c" sset "$ctl" 0 2>/dev/null
+		;;
+	esac
+done
 exit 0

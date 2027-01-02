@@ -115,7 +115,7 @@ for c in /proc/asound/card[0-9]*; do
 	[ -d "$c" ] && amixer -c "${c##*card}" 2>&1 | grep -E "^Simple|Playback.*\[" 
 done
 
-section "Cassette (GREENBOX_TAPE)"
+section "Cassette"
 grep -E "^GREENBOX_TAPE" /run/greenbox-user.env 2>/dev/null
 for s in /proc/asound/card*/pcm*c/sub*/status; do
 	[ -r "$s" ] && echo "$s: $(head -n1 $s)"
@@ -123,7 +123,7 @@ done
 for c in /proc/asound/card[0-9]*; do
 	[ -d "$c" ] && amixer -c "${c##*card}" 2>&1 | grep -E "Capture.*\[" | head -n 6
 done
-cat /run/greenbox-tape.log 2>/dev/null | tail -n 20
+grep -F '[tape' /run/xroar.log 2>/dev/null | tail -n 20
 
 section "Input"
 echo "power-on settings key check: $(cat /run/greenbox-poweron-key.log 2>/dev/null)"

@@ -41,14 +41,14 @@ Older sticks and installs are converted automatically.
    its `roms` folder from any PC.
 2. Boot the PC from the stick. The CoCo screen appears.
 3. Press **Ctrl+Alt+O** at any time for the settings menu: computer
-   model, disk in drive 0, DriveWire, cassette, keyboard, volume,
+   model, disk in drive 0, DriveWire, keyboard, volume,
    graphics, profiles, import, install, diagnostic log, shell, restart,
    power-off.
 4. Optionally install onto the PC's own disk; the stick is then no longer
    needed. An installed PC is updated from a newer stick through the menu.
 
 The stick holds the user's files in plain folders (`roms`, `disks`,
-`tapes`, `profiles`) and every setting in one text file, `greenbox.env`, so
+`profiles`) and every setting in one text file, `greenbox.env`, so
 everything can also be managed from Windows, macOS or Linux. Details are
 in `QUICKSTART.txt`.
 
@@ -65,7 +65,7 @@ firmware (BIOS or UEFI)
                            ├─ greenbox-keys watch      hot keys from evdev
                            ├─ socat                Becker port bridge (Dragon 32, MC-10)
                            └─ XRoar -fs            SDL2 → KMS/DRM → Mesa
-                                 └─ libgreenbox-tape.so  cassette ↔ sound card (optional)
+                                 └─ patch 0003     cassette ↔ sound card
 ```
 
 | Layer | Choice |
@@ -74,7 +74,7 @@ firmware (BIOS or UEFI)
 | Kernel | Linux 6.18 LTS, `x86_64_defconfig` + `board/greenbox/linux.fragment` |
 | Root filesystem | zstd SquashFS read from the medium on demand, tmpfs overlay |
 | Boot | GRUB for BIOS and UEFI; hybrid ISO and a single-partition USB image |
-| Emulator | XRoar 1.13.1 + serial port patches, SDL2 + ALSA, no X11/Wayland |
+| Emulator | XRoar 1.13.1 + serial port and cassette patches, SDL2 + ALSA, no X11/Wayland |
 | Graphics | KMS/DRM, GBM/EGL/GLES2 through Mesa 26 (GPU drivers or llvmpipe) |
 | User data | one FAT32 partition, label `GBOXDATA`, mounted at `/data` |
 
@@ -96,7 +96,8 @@ machine at no RAM cost to the others.
 **XRoar stays (nearly) stock.** XRoar is built from the release tarball
 with two patches in `external/package/xroar/`: the CoCo's built-in serial
 port (0001) and the Dragon 64's (0002), used only through the Serial
-menu. They are almost entirely new files, so that they carry over to later
+menu, and the cassette port on the sound card (0003), always connected
+to the sound device. They are almost entirely new files, so that they carry over to later
 XRoar releases. The other appliance features are added around it:
 
 | Feature | How, without patching XRoar |
@@ -104,7 +105,6 @@ XRoar releases. The other appliance features are added around it:
 | Menu and volume hot keys | `greenbox-keys` reads the keyboard through evdev alongside SDL. Ctrl+Alt+O is unused by XRoar and never reaches the CoCo |
 | Serial on the Dragon 32, MC-10, Alice | XRoar's Becker port, added to the usual disk cartridge (`-cart-becker`) and bridged to the port by socat; BASIC printing through `-lp-pipe`, made immediate by `libgreenbox-print.so` (LD_PRELOAD) |
 | Guided serial port test | BASIC programs (`package/greenbox-serial/test/`) started with `-run`; they save their results to an emulated cassette (`-tape-write`), which `greenbox-serial-test` reads and turns into `serial-test.txt` |
-| Cassette through the sound card | `libgreenbox-tape.so`, loaded with LD_PRELOAD, intercepts `fopen()` for two tape file names and returns streams connected to ALSA; XRoar's own WAV code does the decoding |
 | Settings | translated to XRoar command-line options by `greenbox-session` |
 | Crash handling | `greenbox-session` looks at XRoar's exit status |
 
@@ -152,7 +152,8 @@ problems found on real hardware (section 5).
 * **ROM handling**: only XRoar's own file names are used, every XRoar
   machine is in the menu, and missing ROMs are marked.
 * **Crash handling**: an emulator crash opens the menu with the reason.
-* **Cassette through the sound card** (`libgreenbox-tape.so`).
+* **Cassette through the sound card** (XRoar patch 0003; first an LD_PRELOAD
+  library, `libgreenbox-tape.so`).
 * **Free software**: NitrOS-9 disks for every machine, HDB-DOS built from
   source, source code on the stick.
 * **Keyboard** language and mapping.
@@ -215,11 +216,13 @@ the drivers: crocus cost 1.9 MB.
   Dragons, and could already do DriveWire, through its Becker port (comparison in
   `feasibility-and-architecture.md`, section 3).
 * **Keep XRoar stock.** XRoar patches are allowed only as Buildroot patch
-  files, and only for approved features. Every feature so far, including
-  the cassette port, was achieved without one. A d-pad patch for gamepads
+  files, and only for approved features: the built-in serial ports and the
+  cassette port. A d-pad patch for gamepads
   was tried and removed.
-* **Cassette as an LD_PRELOAD library** rather than an XRoar patch, in the
-  style of the DriveWire bridge: XRoar sees two ordinary WAV files.
+* **Cassette as an XRoar tape module** (patch 0003). It began as an LD_PRELOAD
+  library posing as two WAV files; once XRoar was patched for the serial
+  ports, a module was simpler: no fake files, and XRoar says when the motor
+  stops.
 * **One FAT32 partition** so the user's files can be managed from any PC.
 * **All drivers and firmware in the image**: covering more PCs mattered
   more than the 100 MB ISO target; drivers cost no RAM unless used.
@@ -252,10 +255,11 @@ Dragon 64, and HDB-DOS saving a file through the DriveWire protocol.
 | Guided serial test, Dragon 64 and CoCo 3 (PL2303 adapter) | printing and paste-back pass; does not wait with the cable unplugged (adapter suspected) |
 | PDP Xbox One controller | works |
 | CLOAD (many BASIC programs) and CLOADM (several ML programs), cassette player and WAV files | works |
+| CSAVE and CSAVEM to a cassette recorder (Radio Shack CTR-80A), and loading both back, T430 | works |
 | Profiles, update copying new ROMs, MC-10 and Alice | works |
 | NitrOS-9 on the 6309 CoCo 3 | works with the correct image |
 | AMD Radeon RX 7600, amdgpu (Gigabyte B550M, Ryzen 5 5500F) | picture and sound work (sound after the fix) |
-| Not yet tried: NVIDIA as the display GPU, CSAVE/CSAVEM to a recorder, import, iris on the T430 | — |
+| Not yet tried: NVIDIA as the display GPU, import, iris on the T430 | — |
 
 ## 8. Numbers
 
@@ -291,7 +295,7 @@ Full measurements, with dates, are in `measurements.md`.
 * The boot medium must stay plugged in (the system is read from it on
   demand), unless the appliance is installed on an internal disk.
 * Cassette: real time only; the PC cannot switch the cassette motor;
-  fast tape loading is off while the cassette port is on.
+  fast loading only works with cassette files.
 * On recognised gamepads the d-pad is not used by stock XRoar.
 * Holding Space at power-on is not detected on some built-in keyboards;
   Ctrl+Alt+O always works.
@@ -306,8 +310,7 @@ Full measurements, with dates, are in `measurements.md`.
   hardware is developed.
 * Pending hardware tests: an NVIDIA
   card driving the display,
-  iris on the T430, CSAVE
-  and CSAVEM to a real recorder, import.
+  iris on the T430, import.
 * Possible improvements: render at a lower resolution on slow PCs without
   a GPU driver; Secure Boot support (signed shim and kernel); check
   reproducibility with a second build.

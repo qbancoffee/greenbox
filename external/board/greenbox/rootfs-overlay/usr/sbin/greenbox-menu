@@ -10,23 +10,33 @@ export TERM=linux
 ENV_FILE=/data/greenbox.env
 OVERRIDE=/run/greenbox-override.env
 WORK=/run/greenbox-menu.env
+DEFAULTS=/usr/share/greenbox/greenbox.env
 BT="GreenBox settings    (arrows/Enter to choose, Esc to go back)"
 
 . /usr/lib/greenbox/env.sh
+/usr/sbin/greenbox-volume flush
 greenbox_load_env
 
 writable() { [ -d /data ] && [ -w /data ] && mountpoint -q /data; }
 
 # Working copy, without CRs; written back in the file's own line endings.
-if [ -f "$ENV_FILE" ]; then
-	tr -d '\r' < "$ENV_FILE" > $WORK
-	grep -q "$(printf '\r')" "$ENV_FILE" && CRLF=1 || CRLF=
-else
-	cp /usr/share/greenbox/greenbox.env $WORK 2>/dev/null || : > $WORK
+# Read afresh for every change (see set_var), because the volume keys write
+# the file too. On a read-only medium the override is a complete copy.
+load_work() {
 	CRLF=1    # new file on a FAT stick: Windows line endings
-fi
-[ -f $OVERRIDE ] && cat $OVERRIDE >> $WORK
+	if [ -f "$ENV_FILE" ]; then
+		grep -q "$(printf '\r')" "$ENV_FILE" || CRLF=
+	fi
+	if [ -f $OVERRIDE ]; then
+		cp $OVERRIDE $WORK
+	elif [ -f "$ENV_FILE" ]; then
+		tr -d '\r' < "$ENV_FILE" > $WORK
+	else
+		cp $DEFAULTS $WORK 2>/dev/null || : > $WORK
+	fi
+}
 CHANGED=
+READONLY_TOLD=
 
 # fd 3 is the terminal, for dialog's screen: d() is usually called inside
 # $(...), where stdout is the capture pipe that receives the choice.
@@ -45,6 +55,7 @@ quote() {
 # set_var KEY VALUE: change KEY's active line in the working copy (or
 # append one), leaving comments alone.
 set_var() {
+	[ -n "$CHANGED" ] || load_work
 	key=$1 val=$(quote "$2")
 	if [ "$key" = XROAR_MACHINE ]; then
 		# The file lists every machine as a commented line: enable the
@@ -58,9 +69,8 @@ set_var() {
 			{ print }
 			END { if (!done) print "XROAR_MACHINE=" m }' $WORK > $WORK.tmp && mv $WORK.tmp $WORK
 	elif grep -q "^$key=" $WORK; then
-		# Keep any trailing comment only for simple values.
 		awk -v k="$key" -v v="$val" 'BEGIN { done = 0 }
-			index($0, k "=") == 1 && !done { print k "=" v; done = 1; next }
+			index($0, k "=") == 1 { if (!done) print k "=" v; done = 1; next }
 			{ print }' $WORK > $WORK.tmp && mv $WORK.tmp $WORK
 	else
 		echo "$key=$val" >> $WORK
@@ -69,21 +79,40 @@ set_var() {
 	CHANGED=1
 }
 
+# Write changes to the stick. Called after every menu item, so a change is
+# kept even if the PC is switched off with the menu still open.
 save() {
 	[ -n "$CHANGED" ] || return 0
+	CHANGED=
 	if writable; then
-		if [ -n "$CRLF" ]; then
-			sed 's/$/\r/' $WORK > "$ENV_FILE.new"
-		else
-			cp $WORK "$ENV_FILE.new"
+		if if [ -n "$CRLF" ]; then sed 's/$/\r/' $WORK; else cat $WORK; fi > "$ENV_FILE.new" &&
+		   mv "$ENV_FILE.new" "$ENV_FILE"; then
+			sync
+			rm -f $OVERRIDE
+			return 0
 		fi
-		mv "$ENV_FILE.new" "$ENV_FILE" && sync
-		rm -f $OVERRIDE
+		rm -f "$ENV_FILE.new"
+		why="The settings could not be written (GBOXDATA may be full)"
 	else
-		# Read-only medium: keep the settings for this session only.
-		cp $WORK $OVERRIDE
-		d --msgbox "The boot medium is read-only, so these settings last only until the PC is switched off." 7 60
+		why="The boot medium is read-only"
 	fi
+	# Keep the settings for this session only.
+	cp $WORK $OVERRIDE
+	[ -n "$READONLY_TOLD" ] || d --msgbox "$why, so changes last only until the PC is switched off." 7 60
+	READONLY_TOLD=1
+}
+
+# Only ever done when asked for here. Files on the stick are not touched.
+menu_reset() {
+	d --defaultno --yesno "Reset ALL settings in this menu to their defaults?
+
+This includes the computer, drive 0 disk, serial port, keyboard, volume, sound and graphics, and any extra options in greenbox.env. ROMs, disks and saved profiles are kept." 12 66 || return
+	load_work
+	cp $DEFAULTS $WORK || return
+	CHANGED=1
+	save
+	greenbox_load_env
+	d --msgbox "All settings are back to their defaults." 5 46
 }
 
 machine_name() {
@@ -443,31 +472,6 @@ menu_keyboard() {
 	set_var GREENBOX_KBD_TRANSLATE "$t"
 }
 
-tape_label() {
-	case "${GREENBOX_TAPE:-off}" in
-	on) echo "sound card${GREENBOX_TAPE_CARD:+ $GREENBOX_TAPE_CARD}, input level ${GREENBOX_TAPE_LEVEL:-50}%" ;;
-	*) echo off ;;
-	esac
-}
-
-menu_tape() {
-	t=$(d --default-item "${GREENBOX_TAPE:-off}" --menu "Cassette through the PC's sound card: CLOAD from a cassette player on the line-in/mic input, CSAVE to a recorder on the headphone output (also saved in the tapes folder)." 13 70 2 \
-		off "Off: no cassette connected" \
-		on "On: cassette player/recorder on the sound card") || return
-	set_var GREENBOX_TAPE "$t"
-	[ "$t" = on ] || return
-	set -- main "The main sound card"
-	for c in /proc/asound/card[0-9]*; do
-		[ -d "$c" ] || continue
-		set -- "$@" "$(cat "$c/id")" "$(sed -n 's/^ *[0-9]* \[[^]]*\]: *//p' /proc/asound/cards | sed -n "$(( ${c##*card} + 1 ))p")"
-	done
-	card=$(d --default-item "${GREENBOX_TAPE_CARD:-main}" --menu "Which sound card is the cassette connected to? (A USB audio adapter appears here when plugged in.)" 14 70 6 "$@") || return
-	[ "$card" = main ] && card=
-	set_var GREENBOX_TAPE_CARD "$card"
-	l=$(d --rangebox "Input recording level for CLOAD (lower it if loading fails with a loud player)" 7 70 0 100 "${GREENBOX_TAPE_LEVEL:-50}") &&
-		set_var GREENBOX_TAPE_LEVEL "$l"
-}
-
 menu_volume() {
 	v=$(d --rangebox "Sound volume (left/right arrows, then Enter)" 7 60 0 100 "${GREENBOX_VOLUME:-80}") &&
 		set_var GREENBOX_VOLUME "$v"
@@ -495,7 +499,7 @@ menu_sound() {
 $outs
 EOF
 	fi
-	s=$(d --default-item "${GREENBOX_SOUND:-auto}" --menu "Where should the sound play? Card,device as ALSA names them. (A USB audio adapter appears here when plugged in.)" 16 76 8 "$@") &&
+	s=$(d --default-item "${GREENBOX_SOUND:-auto}" --menu "Which sound device? It is used for everything, the cassette included. Card,device as ALSA names them. (A USB audio adapter appears here when plugged in.)" 16 76 8 "$@") &&
 		set_var GREENBOX_SOUND "$s"
 }
 
@@ -748,21 +752,24 @@ else
 	choice=start
 fi
 while :; do
+	save
+	/usr/sbin/greenbox-volume flush
+	greenbox_load_env
 	choice=$(d --default-item "$choice" --cancel-label "Start" --ok-label "Select" \
-		--menu "Choose a setting to change, then 'Save and start'." 24 70 16 \
-		start "Save and start the machine" \
+		--menu "Choose a setting to change. Changes are saved at once." 24 70 16 \
+		start "Start the machine" \
 		profile "Profile:       $(profile_label)" \
 		machine "Computer:      $(machine_name "$XROAR_MACHINE")" \
 		disk "Drive 0 disk:  $(disk_label)" \
 		serial "Serial:        $(serial_label)" \
-		tape "Cassette:      $(tape_label)" \
 		keyboard "Keyboard:      $(kbd_label)" \
 		volume "Volume:        ${GREENBOX_VOLUME:-80}%" \
-		sound "Sound output:  $(sound_label now)" \
+		sound "Sound device:  $(sound_label now)" \
 		graphics "Graphics:      ${GREENBOX_GPU:-auto}" \
 		import "Import ROMs and disks from a USB stick" \
 		install "Install onto this PC's disk (no USB stick needed)" \
 		log "Save a diagnostic log (choose where)" \
+		reset "Reset all settings to defaults" \
 		shell "Maintenance shell" \
 		reboot "Restart the PC" \
 		poweroff "Switch off the PC") || choice=start
@@ -770,7 +777,6 @@ while :; do
 	start) break ;;
 	profile) menu_profiles; [ -n "$PROFILE_LOADED" ] && choice=start ;;
 	machine) menu_machine ;;
-	tape) menu_tape ;;
 	keyboard) menu_keyboard ;;
 	disk) menu_disk ;;
 	serial) menu_serial; [ -n "$START_NOW" ] && break ;;
@@ -780,19 +786,12 @@ while :; do
 	install) save; menu_install ;;
 	import) menu_import ;;
 	log) menu_log ;;
+	reset) menu_reset ;;
 	shell)
 		save; clear
 		echo "Maintenance shell. Type 'exit' to go back to the menu."
 		echo "Settings file: $ENV_FILE (edit with: vi $ENV_FILE)"
 		/bin/cttyhack /bin/sh -l
-		# The file may have been edited in the shell: start again from it,
-		# so the menu's copy does not overwrite the edit.
-		if [ -f "$ENV_FILE" ]; then
-			tr -d '\r' < "$ENV_FILE" > $WORK
-			grep -q "$(printf '\r')" "$ENV_FILE" && CRLF=1 || CRLF=
-			greenbox_load_env
-			CHANGED=
-		fi
 		;;
 	reboot) save; clear; reboot; sleep 30 ;;
 	poweroff) save; clear; poweroff; sleep 30 ;;

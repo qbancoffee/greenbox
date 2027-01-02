@@ -21,6 +21,7 @@ esac
 
 # Settings: defaults, then /etc/greenbox.env, then GBOXDATA/greenbox.env.
 . /usr/lib/greenbox/env.sh
+/usr/sbin/greenbox-volume flush
 greenbox_load_env
 
 # Background helpers run in their own session (setsid): this script is the
@@ -58,7 +59,7 @@ if [ -s /run/greenbox-serial-test ]; then
 	SERIAL_TEST=$(cat /run/greenbox-serial-test)
 	rm -f /run/greenbox-serial-test
 	GREENBOX_SERIAL=$SERIAL_TEST
-	GREENBOX_DRIVEWIRE=off GREENBOX_TAPE=off GREENBOX_DISK0= XROAR_EXTRA_ARGS=
+	GREENBOX_DRIVEWIRE=off GREENBOX_DISK0= XROAR_EXTRA_ARGS=
 fi
 
 export HOME=/run/greenbox-home
@@ -90,7 +91,6 @@ fi
 # Unmute the sound card(s); GREENBOX_VOLUME in greenbox.env sets the level. The
 # settings are shell variables here, not exported: pass them on.
 GREENBOX_VOLUME="$GREENBOX_VOLUME" GREENBOX_SOUND="$GREENBOX_SOUND" \
-	GREENBOX_TAPE="$GREENBOX_TAPE" GREENBOX_TAPE_CARD="$GREENBOX_TAPE_CARD" \
 	GREENBOX_TAPE_LEVEL="$GREENBOX_TAPE_LEVEL" /usr/sbin/greenbox-audio
 
 # Disk in drive 0 at start-up (GREENBOX_DISK0, relative to the stick).
@@ -122,12 +122,10 @@ default_cart() {
 # DriveWire (GREENBOX_DRIVEWIRE, with HDB-DOS in the cartridge slot) or
 # anything else (GREENBOX_SERIAL). DriveWire wins if greenbox.env has both.
 SERIAL_ARGS=
-SERIAL_CART=
 PRELOAD=
 if greenbox_has_serial "$XROAR_MACHINE"; then
 	if greenbox_drivewire_on; then
 		SERIAL_ARGS=$(/usr/sbin/greenbox-serial direct "$GREENBOX_DRIVEWIRE")
-		SERIAL_CART=1
 		case $XROAR_MACHINE in dragon64|tano) cart=dragondos ;; *) cart=rsdos ;; esac
 		set -- "$@" -cart $cart -cart-rom "$(greenbox_drivewire_rom "$XROAR_MACHINE")"
 	elif [ "${GREENBOX_SERIAL:-off}" != off ]; then
@@ -145,7 +143,6 @@ elif [ "${GREENBOX_SERIAL:-off}" != off ]; then
 		cart=$(default_cart)
 		if [ -n "$cart" ]; then
 			set -- "$@" -cart "$cart" -cart-becker
-			SERIAL_CART=1
 		fi
 		# Printing from BASIC.
 		set -- "$@" -lp-pipe "/usr/sbin/greenbox-serial print"
@@ -203,34 +200,13 @@ if [ -d /data ] && [ -w /data ] && [ ! -e /run/greenbox-diag-saved ]; then
 	touch /run/greenbox-diag-saved
 	setsid sh -c 'sleep 15; /usr/sbin/greenbox-diag > /data/greenbox-log.txt 2>&1; sync' </dev/null >/dev/null 2>&1 &
 fi
-# Cassette through the sound card (GREENBOX_TAPE=on): libgreenbox-tape, loaded
-# into XRoar, turns these two tape file names into the sound card's input
-# (CLOAD) and output (CSAVE). XRoar itself is unchanged.
-if [ "${GREENBOX_TAPE:-off}" = on ] && [ -e /usr/lib/libgreenbox-tape.so ]; then
-	mkdir -p /run/greenbox-tape
-	export GREENBOX_TAPE_IN=/run/greenbox-tape/in.wav GREENBOX_TAPE_OUT=/run/greenbox-tape/out.wav
-	export GREENBOX_TAPE_LOG=/run/greenbox-tape.log
-	if [ -n "$GREENBOX_TAPE_CARD" ]; then
-		export GREENBOX_TAPE_IN_DEV="default:CARD=$GREENBOX_TAPE_CARD" GREENBOX_TAPE_OUT_DEV="default:CARD=$GREENBOX_TAPE_CARD"
-	fi
-	# CSAVE is also kept as a WAV file: tapes/csave-NNN.wav (created on
-	# the first CSAVE of this run).
-	if [ -d /data ] && [ -w /data ]; then
-		mkdir -p /data/tapes
-		i=1
-		while [ -e "$(printf '/data/tapes/csave-%03d.wav' $i)" ]; do i=$((i + 1)); done
-		export GREENBOX_TAPE_SAVE=$(printf '/data/tapes/csave-%03d.wav' $i)
-	fi
-	set -- "$@" -load-tape "$GREENBOX_TAPE_IN" -tape-write "$GREENBOX_TAPE_OUT" -tape-ao-rate 44100 -no-tape-fast
-	# XRoar leaves out the disk controller when a tape is given at start-up
-	# (unless a cartridge is named), so name the machine's usual one
-	# (DriveWire and the Becker port have done so already).
-	if [ -z "$SERIAL_CART" ]; then
-		cart=$(default_cart)
-		[ -n "$cart" ] && set -- "$@" -cart "$cart"
-	fi
-	PRELOAD=/usr/lib/libgreenbox-tape.so${PRELOAD:+:$PRELOAD}
-fi
+# The cassette port, always connected to the sound device: XRoar reads its
+# input (CLOAD) and plays on its output (CSAVE). The
+# serial test's result file is used instead while it runs. "default" (see
+# greenbox-sound-out) only plays: the input is named by its card.
+in=$(/usr/sbin/greenbox-sound-out input)
+[ -n "$in" ] && set -- "$@" -tape-in-alsa "sysdefault:CARD=$in"
+set -- "$@" -tape-out-alsa default
 
 # PC keyboard: language, physical layout, and whether keys type the
 # character printed on them (translate) or act by position.

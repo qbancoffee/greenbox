@@ -532,3 +532,79 @@ with the cable unplugged and the line was lost, on both: CTS read as on.
 The cable was unplugged at the adapter, so the adapter is suspected; not
 confirmed with another one. DriveWire on the Dragon 64
 and Tano Dragon: works.
+
+## Cassette as an XRoar patch (2027-01-01, QEMU)
+
+Patch 0003 replaces libgreenbox-tape (LD_PRELOAD). CoCo 2B, image built with it:
+- Main card (HDA): CSAVE and CSAVEM; QEMU's recorded audio output and
+  tapes/csave-001.wav both decode, 6 of 6 blocks, all checksums OK.
+- Chosen card (snd-aloop as the cassette card): CSAVE recorded from the card's
+  other end, 3 of 3 blocks OK. After restarting XRoar, CLOAD of that WAV
+  played into it: "F TEST", OK, LIST shows the program; no new save file.
+- Disk BASIC stays with the cassette on, without naming the cartridge.
+
+Found on the way: the asound.conf that greenbox-sound-out writes (since
+2026-12-28) makes ALSA's "default" playback-only and without a card argument.
+"default" could not record and "default:CARD=x" did not open at all, so CLOAD,
+and CSAVE to a chosen card, could not work. greenbox-session now uses
+"sysdefault:CARD=x". Not tested in QEMU: CLOADM; CLOAD from the main
+card (QEMU was given no input signal; the device opens).
+
+Real hardware (T430, user, 2027-01-01): CLOAD and CLOADM work with patch 0003.
+CSAVE on the T430 (USB audio adapter): only crackles. Cause not confirmed
+there yet, but reproduced in QEMU by limiting writes to the stick (15 and 4
+per second): the WAV copy was written by the emulator's own thread, which held
+up the sound (2 and 1 of 3 blocks decoded from the audio output; the WAV was
+fine). Now a separate thread writes the copy: 3 of 3 at both limits, and the
+file is complete when XRoar is stopped right after CSAVE.
+Later the same day the WAV copy was switched off at the user's request
+(commented out in greenbox-session; the patch's -tape-out-save remains).
+
+Retest (T430, user, 2027-01-01), WAV copy off: CSAVE to a cassette on a Radio
+Shack CTR-80A, and CLOAD back from it, both work. CSAVEM to a recorder untested.
+The libgreenbox-tape package was then removed.
+
+## Settings lost in the menu (2027-01-01)
+
+Reported on the T430: settings back to default after Ctrl+Alt+O. Found and
+reproduced in QEMU: changes were written only on Start, Restart or Switch
+off; the menu saved an old copy over a volume changed with the keys meanwhile;
+on a read-only medium a second change to the same setting had no effect. Now
+every change is written at once, into a fresh copy of the file. New item
+"Reset all settings to defaults" (asks first, default No). QEMU: power cut
+with the menu open, volume keys inside and just before the menu, reset No and
+Yes, CD boot: all as expected. Writing a new image to the stick still replaces
+greenbox.env.
+
+T430 with this image (user, 2027-01-01): CSAVEM of screen memory to a cassette on
+the CTR-80A, and CLOADM back: the saved screen text reappeared.
+
+## One sound device, and volume keys on USB adapters (2027-01-01)
+
+T430, C-Media USB adapter: the volume keys had no effect. Such adapters get a
+software volume (softvol "Master"); from the second emulator start on,
+greenbox-sound-out took its own control for a hardware one and left it out of
+asound.conf. It now looks for the hardware controls' full names. Mute works on
+the software volume too. The cassette has no card setting any more: it uses
+the sound device (GREENBOX_SOUND) for input and output, at its volume;
+GREENBOX_TAPE_CARD in an old greenbox.env is ignored. QEMU, USB and HDA card,
+second start: volume keys, mute and unmute change the level; CSAVEM 4 of 4
+blocks at 49%. Retest on the T430 pending.
+
+## Cassette always connected (2027-01-01, QEMU)
+
+No cassette setting any more (GREENBOX_TAPE is ignored): the port is always
+on the sound device. Default greenbox.env: CSAVE on the main card 3 of 3
+blocks; on one loopback device, CSAVE, NEW, CLOAD and LIST in the same session
+work on the CoCo 2B and on the MC-10 (no motor control: its live tape is never
+paused, and a second of silence ends a recording). -load-tape and -tape-write
+files are used instead of the sound device when given, so the serial test
+keeps its result file (the test itself not rerun). The input is heard 0.6 s
+late, so XRoar never has to wait for it. CoCo BASIC switches the motor on
+briefly at power-up, so the input opens then.
+
+Then -tape-out-save (WAV copies of CSAVE) was removed from patch 0003 altogether,
+at the user's request; the save and load tests above repeated, same results.
+
+T430 with this image (user, 2027-01-01): CSAVEM to the cassette and CLOADM back
+work, with the cassette always connected and no cassette setting.

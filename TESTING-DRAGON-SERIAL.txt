@@ -27,7 +27,7 @@ SET-UP
   1. Close any DriveWire server on the other computer: it holds the port.
   2. GreenBox: Ctrl+Alt+O for the settings menu. Computer: Dragon 64.
   3. Serial > Direct serial port > First USB serial adapter found.
-  4. Save and start the machine.
+  4. Start the machine.
 
 
 TEST 1: PRINTING (Dragon to PC)
@@ -114,7 +114,7 @@ TEST 6: DRIVEWIRE (Dragon 64 and Tano Dragon only)
 -----------------------------------------------------------------------
   1. Close the terminal. Start the DriveWire server at 19200 baud, with a
      CoCo disk image (.dsk) you can spare in drive 0.
-  2. GreenBox: Serial > DriveWire > the port. Save and start the machine.
+  2. GreenBox: Serial > DriveWire > the port. Start the machine.
      Expected: the start-up screen says HDB-DOS.
   3. DIR. Expected: the files on the image.
   4. 10 PRINT "HELLO"   then   SAVE"TEST"   then   DIR

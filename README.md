@@ -160,7 +160,7 @@ to real CoCo hardware, is on hold until the adapter hardware is built.
 
 * **Settings menu**: press Ctrl+Alt+O while the emulator runs, or hold
   Space at power-on. It sets the computer, the disk in drive 0, serial,
-  cassette, keyboard, volume and graphics, and offers profiles, import,
+  keyboard, volume and graphics, and offers profiles, import,
   install, a diagnostic log, a maintenance shell, restart and power-off.
   It edits `GBOXDATA/greenbox.env` in place (comments and line endings kept).
 * **Profiles**: named sets of per-game settings (computer, disk,
@@ -173,7 +173,7 @@ to real CoCo hardware, is on hold until the adapter hardware is built.
   (BIOS and UEFI), keeping ROMs, disks, profiles and settings. "Update"
   replaces only the system and can copy new ROMs from the stick.
 * **Volume**: laptop media keys or Ctrl+Alt+Up/Down while running.
-* **Sound output**: automatic (the speaker/headphone jack, else the
+* **Sound device**, one for everything: automatic (the speaker/headphone jack, else the
   monitor's HDMI/DisplayPort sound), or chosen in the menu; volume control
   works on HDMI too (software volume).
 * **Keyboard**: language (20 layouts), physical layout, and positional or
@@ -192,9 +192,8 @@ to real CoCo hardware, is on hold until the adapter hardware is built.
 * **Guided serial port test** in the menu: a BASIC program on the emulated
   computer explains each step, checks the data, and leaves a report in
   `GBOXDATA/serial-test.txt`.
-* **Cassette through the sound card**: CLOAD/CLOADM from a real cassette
-  player or a WAV played on another computer; CSAVE to a recorder, also
-  saved as `GBOXDATA/tapes/csave-NNN.wav`.
+* **Cassette through the sound card**, always connected: CLOAD/CLOADM from a real cassette
+  player or a WAV played on another computer; CSAVE to a recorder.
 * **Free software on the stick**: NitrOS-9 3.3.0 boot disks for every
   machine (`disks/`), their DriveWire versions (`disks/drivewire/`), and
   the source code of the free software included (`sources/`).
@@ -212,11 +211,10 @@ to real CoCo hardware, is on hold until the adapter hardware is built.
   DisplayLink USB 2.0. Mesa draws on the GPU with i915 (Intel gen2-3),
   crocus (gen4-7), iris (gen8+), r300/r600/radeonsi and nouveau; anything
   else uses the firmware framebuffer and llvmpipe (CPU drawing).
-* XRoar is the stock release plus two patches, for the CoCo's and the Dragon 64's serial ports
+* XRoar is the stock release plus three patches: the CoCo's and the Dragon 64's serial ports, and the cassette port through the sound card
   (`external/package/xroar/`). Everything else the appliance adds lives around it:
-  `greenbox-keys` reads hot keys straight from evdev, `libgreenbox-tape.so`
-  (LD_PRELOAD) connects the tape to the sound card, `libgreenbox-print.so`
-  makes BASIC printing on the Dragon 32 and MC-10 immediate, where socat bridges
+  `greenbox-keys` reads hot keys straight from evdev, `libgreenbox-print.so`
+  (LD_PRELOAD) makes BASIC printing on the Dragon 32 and MC-10 immediate, where socat bridges
   the serial port. SDL2 carries three small KMS/DRM patches found on real
   hardware (`external/patches/sdl2/`).
 * `GBOXDATA/greenbox-log.txt` is written 15 s after every boot (hardware, GPU,
@@ -237,9 +235,9 @@ to real CoCo hardware, is on hold until the adapter hardware is built.
 
 Also confirmed on real hardware: DriveWire 4 over a USB serial adapter
 (CoCo 2), a PDP Xbox One controller, CLOAD and CLOADM from a cassette
-player and from WAV files, profiles, the update copying new ROMs, the
+player and from WAV files, CSAVE and CSAVEM to a cassette recorder, profiles, the update copying new ROMs, the
 MC-10 and Alice, and the menu volume fix. Not yet tried on real hardware:
-NVIDIA as the display GPU, CSAVE/CSAVEM to a recorder, import. QEMU (BIOS and
+NVIDIA as the display GPU, import. QEMU (BIOS and
 UEFI, ISO and USB) is tested for every change. UEFI Secure Boot must be
 disabled.
 
@@ -293,7 +291,6 @@ GBOXDATA/
   roms/             your ROMs, XRoar names: bas13.rom extbas11.rom disk11.rom coco3.rom ...
   disks/            .dsk/.vdk/.jvc/.dmk images, incl. the NitrOS-9 boot disks
   disks/drivewire/  NitrOS-9 for booting from a DriveWire server
-  tapes/            CSAVE recordings (csave-001.wav, ...)
   profiles/         saved profiles (NAME.env)
   sources/          source code of the free software included
   greenbox-log.txt      diagnostic report from the last boot
@@ -402,9 +399,8 @@ problems here, not to them.
 Makefile                               top-level wrapper (pins the Buildroot version)
 external/                              BR2_EXTERNAL tree: everything project-specific
   configs/greenbox_x86_64_defconfig    the whole system configuration
-  package/xroar/                       XRoar 1.13.1 (SDL2 + ALSA) + serial port patch
+  package/xroar/                       XRoar 1.13.1 (SDL2 + ALSA) + serial port and cassette patches
   package/greenbox-keys/               evdev hot keys (menu, volume, Space at power-on)
-  package/greenbox-tape/               libgreenbox-tape.so: cassette through the sound card
   package/greenbox-serial/             libgreenbox-print.so: immediate printing to the serial port; serial test programs (test/)
   package/greenbox-hdbdos/             HDB-DOS ROMs built from ToolShed source
   package/lwtools/                     6809 assembler for the build machine

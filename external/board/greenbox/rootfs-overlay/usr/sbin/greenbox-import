@@ -74,7 +74,7 @@ cmd_scan() {
 		lower=$(echo "$f" | tr A-Z a-z)
 		case "$lower" in
 		*/roms/*|*.rom) dest=roms ;;
-		*.dsk|*.vdk|*.jvc|*.dmk|*.os9|*.vhd|*.cas|*.wav|*.ccc|*.pak|*.bin) dest=disks ;;
+		*.dsk|*.vdk|*.jvc|*.dmk|*.os9|*.vhd|*.cas|*.ccc|*.pak|*.bin) dest=disks ;;
 		*) continue ;;
 		esac
 		case "${f##*/}" in README.TXT|readme.txt|.*) continue ;; esac

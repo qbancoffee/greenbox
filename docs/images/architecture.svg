@@ -59,7 +59,7 @@
 <text x="668.0" y="427.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">SDL2</text>
 <text x="668.0" y="446.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">sound output</text>
 <rect x="776" y="384" width="188" height="94" rx="8" fill="#fffaf0" stroke="#b9790f" stroke-width="1.5"/>
-<text x="870.0" y="418.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">libgreenbox-tape</text>
+<text x="870.0" y="418.0" font-size="14.5" font-weight="bold" fill="#1d2b1f" text-anchor="middle">XRoar patch</text>
 <text x="870.0" y="437.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">cassette to and from</text>
 <text x="870.0" y="455.0" font-size="12.5" font-weight="normal" fill="#4d5c50" text-anchor="middle">the sound card</text>
 <rect x="978" y="384" width="188" height="94" rx="8" fill="#fffaf0" stroke="#b9790f" stroke-width="1.5"/>

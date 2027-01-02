@@ -1,0 +1,779 @@
+From: GreenBox
+Subject: Connect the cassette port to a sound card
+
+New options -tape-in-alsa and -tape-out-alsa connect the cassette port to
+ALSA devices: CLOAD reads from a cassette player on the sound card's input,
+CSAVE plays to a recorder on its output. Without these options nothing changes.
+
+A tape file given as well is used instead. It works in real time, so fast
+loading is switched off with it.
+
+Nearly everything is in the new files src/tape_alsa.[ch], a tape module like
+those for CAS and WAV files. When updating XRoar, if a hunk no longer
+applies, these are what is needed:
+ - Makefile.am: compile tape_alsa.c (needs autoreconf)
+ - tape.c: tape_open() passes names starting "alsa:" to tape_alsa_open(),
+   and such a tape is never paused
+ - xroar.h, xroar.c: the options, and opening the devices at start-up
+
+diff -ruN a/src/Makefile.am b/src/Makefile.am
+--- a/src/Makefile.am	2027-01-01 16:37:31.367549351 -0500
++++ b/src/Makefile.am	2027-01-01 16:39:32.641090391 -0500
+@@ -62,6 +62,7 @@
+ 	sound.c sound.h \
+ 	symtab.c symtab.h \
+ 	tape.c tape.h \
++	tape_alsa.c tape_alsa.h \
+ 	tape_cas.c \
+ 	tape_sndfile.c \
+ 	trap.c trap.h \
+diff -ruN a/src/tape_alsa.c b/src/tape_alsa.c
+--- a/src/tape_alsa.c	1969-12-31 19:00:00.000000000 -0500
++++ b/src/tape_alsa.c	2027-01-01 20:52:26.799836208 -0500
+@@ -0,0 +1,566 @@
++/** \file
++ *
++ *  \brief Cassette port connected to a sound card.
++ *
++ *  A tape module, like those for CAS and WAV files, but live: reading
++ *  (CLOAD) takes audio from an ALSA capture device, and writing (CSAVE)
++ *  plays on an ALSA playback device.
++ *
++ *  This file is part of XRoar, a Dragon/Tandy CoCo emulator.
++ *
++ *  XRoar is free software; you can redistribute it and/or modify it under the
++ *  terms of the GNU General Public License as published by the Free Software
++ *  Foundation, either version 3 of the License, or (at your option) any later
++ *  version.
++ *
++ *  See COPYING.GPL for redistribution conditions.
++ */
++
++#include "top-config.h"
++
++#if defined(HAVE_ALSA_AUDIO) && defined(HAVE_PTHREADS)
++
++// fix asoundlib.h including time.h
++#define _POSIX_C_SOURCE 200112L
++
++#include <errno.h>
++#include <pthread.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <unistd.h>
++
++#include <alsa/asoundlib.h>
++
++#include "xalloc.h"
++
++#include "events.h"
++#include "logging.h"
++#include "tape.h"
++#include "tape_alsa.h"
++#include "xroar.h"
++
++#define MODNAME "tape/alsa"
++
++// Flushed, so a log file is up to date however the emulator is stopped
++#define NOTE(...) do { LOG_MOD_DEBUG(1, MODNAME, __VA_ARGS__); fflush(stdout); } while (0)
++
++// Captured audio is buffered for this long
++#define RING_SECONDS (4)
++
++// The emulator hears the input this many ms late.  It reads up to 500ms ahead,
++// and would otherwise have to wait for audio that hasn't arrived yet.
++#define INPUT_DELAY (600)
++
++// A change in output level bigger than this is a signal
++#define GATE_THRESHOLD (8)
++
++struct tape_alsa {
++	snd_pcm_t *pcm;
++	unsigned rate;
++	bool writing;
++
++	// Reading.  A thread captures continuously into a ring buffer, so the
++	// card never overruns however irregularly the emulator reads: it only
++	// reads while the motor is on, and while waiting for a signal takes
++	// up to 500ms at a time.
++	// The device is opened when the motor is first switched on.
++	struct {
++		char *device;
++		bool open_failed;
++		bool primed;  // INPUT_DELAY has been buffered
++		pthread_t thread;
++		pthread_mutex_t lock;  // protects the members down to "last"
++		pthread_cond_t cond;
++		bool quit;
++		int16_t *ring;
++		size_t size, head, count;
++		double last;  // when audio last arrived
++
++		double last_read;  // when the emulator last read
++		bool stalled;  // input delivered nothing last time
++		int16_t block[1024];
++		size_t block_length, cursor;
++		int hysteresis;
++		unsigned ticks_rem;  // remainder converting samples to ticks
++	} in;
++
++	// Writing.  The device is opened when the first recording starts.
++	struct {
++		char *device;
++		bool open_failed;
++		uint64_t ticks_rem;  // remainder converting ticks to samples
++		uint8_t block[512];
++		size_t block_length;
++		unsigned underruns;
++		unsigned long long nframes;
++
++		// Gate: the emulator writes whenever the motor is on, CLOAD
++		// included.  Only a changing signal (CSAVE) is played.
++		bool gate_open;
++		bool have_ref;
++		int ref;
++		uint8_t last_sample;
++		int quiet_ref;  // level, and for how long it hasn't changed
++		unsigned quiet_length;
++		uint8_t *ring;  // last 0.5s before the signal starts
++		size_t ring_size, ring_head, ring_count;
++
++	} out;
++};
++
++static void alsa_close(struct tape *t);
++static long alsa_tell(struct tape const *t);
++static int alsa_seek(struct tape *t, long offset, int whence);
++static int alsa_to_ms(struct tape const *t, long pos);
++static long alsa_ms_to(struct tape const *t, int ms);
++static int alsa_pulse_in(struct tape *t, int *pulse_width);
++static int alsa_sample_out(struct tape *t, uint8_t sample, int length);
++static void alsa_motor_off(struct tape *t);
++static void alsa_set_hysteresis(struct tape *t, float hysteresis);
++
++static struct tape_module tape_alsa_module = {
++	.close = alsa_close, .tell = alsa_tell, .seek = alsa_seek,
++	.to_ms = alsa_to_ms, .ms_to = alsa_ms_to,
++	.pulse_in = alsa_pulse_in, .sample_out = alsa_sample_out,
++	.motor_off = alsa_motor_off,
++	.set_hysteresis = alsa_set_hysteresis,
++};
++
++
++static double now_s(void) {
++	struct timespec ts;
++	clock_gettime(CLOCK_MONOTONIC, &ts);
++	return ts.tv_sec + ts.tv_nsec / 1e9;
++}
++
++struct tape *tape_alsa_open(const char *device, const char *mode, int rate) {
++	if (!*device)
++		device = "default";
++
++	struct tape_alsa *ta = xmalloc(sizeof(*ta));
++	*ta = (struct tape_alsa){0};
++	ta->rate = rate;
++	ta->writing = (mode[0] == 'w');
++
++	if (ta->writing) {
++		ta->out.device = xstrdup(device);
++		ta->out.ring_size = rate / 2;
++		ta->out.ring = xmalloc(ta->out.ring_size);
++	} else {
++		ta->in.device = xstrdup(device);
++	}
++
++	struct tape *t = tape_new();
++	t->module = &tape_alsa_module;
++	t->data = ta;
++	return t;
++}
++
++bool tape_is_alsa(struct tape const *t) {
++	return t && t->module == &tape_alsa_module;
++}
++
++static void alsa_close(struct tape *t) {
++	struct tape_alsa *ta = t->data;
++	if (ta->writing) {
++		alsa_motor_off(t);
++		// Let what is queued play out
++		if (ta->pcm && snd_pcm_state(ta->pcm) == SND_PCM_STATE_RUNNING) {
++			snd_pcm_nonblock(ta->pcm, 0);
++			snd_pcm_drain(ta->pcm);
++		}
++		free(ta->out.ring);
++		free(ta->out.device);
++	} else if (ta->pcm) {
++		pthread_mutex_lock(&ta->in.lock);
++		ta->in.quit = 1;
++		pthread_mutex_unlock(&ta->in.lock);
++		pthread_join(ta->in.thread, NULL);
++		pthread_cond_destroy(&ta->in.cond);
++		pthread_mutex_destroy(&ta->in.lock);
++		free(ta->in.ring);
++	}
++	if (ta->pcm)
++		snd_pcm_close(ta->pcm);
++	free(ta->in.device);
++	free(ta);
++	tape_free(t);
++}
++
++// A live tape can't be wound: positions only count what has passed.
++
++static long alsa_tell(struct tape const *t) {
++	return t->offset;
++}
++
++static int alsa_seek(struct tape *t, long offset, int whence) {
++	(void)t;
++	(void)offset;
++	(void)whence;
++	return -1;
++}
++
++static int alsa_to_ms(struct tape const *t, long pos) {
++	struct tape_alsa *ta = t->data;
++	return (int)((int64_t)pos * 1000 / ta->rate);
++}
++
++static long alsa_ms_to(struct tape const *t, int ms) {
++	struct tape_alsa *ta = t->data;
++	return (long)((int64_t)ms * ta->rate / 1000);
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++
++// Reading
++
++static void *capture_thread(void *sptr) {
++	struct tape_alsa *ta = sptr;
++	int16_t buf[1024];
++	for (;;) {
++		pthread_mutex_lock(&ta->in.lock);
++		bool quit = ta->in.quit;
++		pthread_mutex_unlock(&ta->in.lock);
++		if (quit)
++			break;
++		// Poll, so that the thread can always be stopped: an input
++		// that delivers nothing would otherwise block it for good.
++		if (snd_pcm_wait(ta->pcm, 100) == 0)
++			continue;
++		snd_pcm_sframes_t n = snd_pcm_readi(ta->pcm, buf, 1024);
++		if (n == -EAGAIN)
++			continue;
++		if (n < 0) {
++			if (snd_pcm_recover(ta->pcm, n, 1) < 0) {
++				// e.g. a USB adapter was unplugged
++				struct timespec ts = { .tv_nsec = 100000000 };
++				nanosleep(&ts, NULL);
++			} else {
++				snd_pcm_start(ta->pcm);
++			}
++			continue;
++		}
++		pthread_mutex_lock(&ta->in.lock);
++		for (snd_pcm_sframes_t i = 0; i < n; i++) {
++			ta->in.ring[ta->in.head] = buf[i];
++			ta->in.head = (ta->in.head + 1) % ta->in.size;
++			if (ta->in.count < ta->in.size)
++				ta->in.count++;
++		}
++		if (n > 0)
++			ta->in.last = now_s();
++		pthread_cond_signal(&ta->in.cond);
++		pthread_mutex_unlock(&ta->in.lock);
++	}
++	return NULL;
++}
++
++static bool open_capture(struct tape_alsa *ta) {
++	const char *device = ta->in.device;
++	int err = snd_pcm_open(&ta->pcm, device, SND_PCM_STREAM_CAPTURE, SND_PCM_NONBLOCK);
++	if (err < 0) {
++		LOG_MOD_WARN(MODNAME, "cannot open capture device %s: %s\n", device, snd_strerror(err));
++		ta->pcm = NULL;
++		return 0;
++	}
++	err = snd_pcm_set_params(ta->pcm, SND_PCM_FORMAT_S16, SND_PCM_ACCESS_RW_INTERLEAVED,
++				 1, ta->rate, 1, 200000);
++	if (err < 0) {
++		LOG_MOD_WARN(MODNAME, "cannot set up capture device %s: %s\n", device, snd_strerror(err));
++		snd_pcm_close(ta->pcm);
++		ta->pcm = NULL;
++		return 0;
++	}
++	ta->in.size = ta->rate * RING_SECONDS;
++	ta->in.ring = xmalloc(ta->in.size * sizeof(*ta->in.ring));
++	ta->in.last_read = now_s();
++	pthread_mutex_init(&ta->in.lock, NULL);
++	pthread_cond_init(&ta->in.cond, NULL);
++	snd_pcm_start(ta->pcm);
++	if (pthread_create(&ta->in.thread, NULL, capture_thread, ta) != 0) {
++		LOG_MOD_WARN(MODNAME, "cannot start capture thread\n");
++		pthread_cond_destroy(&ta->in.cond);
++		pthread_mutex_destroy(&ta->in.lock);
++		free(ta->in.ring);
++		ta->in.ring = NULL;
++		snd_pcm_close(ta->pcm);
++		ta->pcm = NULL;
++		return 0;
++	}
++	NOTE("capturing from %s, %u Hz\n", device, ta->rate);
++	return 1;
++}
++
++// 10ms of silence keeps the emulator going.
++
++static void refill_silence(struct tape_alsa *ta) {
++	size_t n = ta->rate / 100;
++	if (n > sizeof(ta->in.block) / sizeof(ta->in.block[0]))
++		n = sizeof(ta->in.block) / sizeof(ta->in.block[0]);
++	memset(ta->in.block, 0, n * sizeof(ta->in.block[0]));
++	ta->in.block_length = n;
++	ta->in.cursor = 0;
++}
++
++// Refill block from the ring.  Never keeps the emulator waiting long.
++
++static void refill(struct tape_alsa *ta) {
++	if (!ta->pcm) {
++		// Without an input, a silent tape
++		if (ta->in.open_failed || !open_capture(ta)) {
++			ta->in.open_failed = 1;
++			refill_silence(ta);
++			return;
++		}
++	}
++	double now = now_s();
++	size_t delay = (size_t)ta->rate * INPUT_DELAY / 1000;
++	pthread_mutex_lock(&ta->in.lock);
++	// After a long pause (motor off), what piled up is stale: keep only
++	// the latest, like a cassette that kept playing unheard.
++	if (now - ta->in.last_read > 1.0 && ta->in.count > delay)
++		ta->in.count = delay;
++	ta->in.last_read = now;
++	if (!ta->in.primed) {
++		if (ta->in.count < delay) {
++			pthread_mutex_unlock(&ta->in.lock);
++			refill_silence(ta);
++			return;
++		}
++		ta->in.primed = 1;
++	}
++	if (ta->in.count == 0 && now - ta->in.last < 0.2) {
++		// Audio is flowing: the next piece is due within a period
++		struct timespec ts;
++		clock_gettime(CLOCK_REALTIME, &ts);
++		ts.tv_nsec += 50000000;
++		if (ts.tv_nsec >= 1000000000) {
++			ts.tv_sec++;
++			ts.tv_nsec -= 1000000000;
++		}
++		pthread_cond_timedwait(&ta->in.cond, &ta->in.lock, &ts);
++	}
++	size_t n = ta->in.count;
++	if (n > sizeof(ta->in.block) / sizeof(ta->in.block[0]))
++		n = sizeof(ta->in.block) / sizeof(ta->in.block[0]);
++	size_t tail = (ta->in.head + ta->in.size - ta->in.count) % ta->in.size;
++	for (size_t i = 0; i < n; i++)
++		ta->in.block[i] = ta->in.ring[(tail + i) % ta->in.size];
++	ta->in.count -= n;
++	pthread_mutex_unlock(&ta->in.lock);
++
++	bool stalled = (n == 0);
++	if (stalled != ta->in.stalled) {
++		ta->in.stalled = stalled;
++		NOTE("%s\n", stalled ? "input delivers no audio: reading silence" : "input delivers audio");
++	}
++	if (stalled) {
++		refill_silence(ta);
++		return;
++	}
++	ta->in.block_length = n;
++	ta->in.cursor = 0;
++}
++
++static int peek_sample(struct tape_alsa *ta) {
++	if (ta->in.cursor >= ta->in.block_length)
++		refill(ta);
++	return ta->in.block[ta->in.cursor];
++}
++
++static int alsa_pulse_in(struct tape *t, int *pulse_width) {
++	struct tape_alsa *ta = t->data;
++	if (ta->writing)
++		return -1;
++	int sign = (peek_sample(ta) < 0);
++	unsigned nsamples = 0;
++	do {
++		ta->in.cursor++;
++		nsamples++;
++		if (nsamples > ta->rate / 2)
++			break;
++		int s = peek_sample(ta);
++		if (sign ? (s >= ta->in.hysteresis) : (s <= -ta->in.hysteresis))
++			break;
++	} while (1);
++	t->offset += nsamples;
++	t->size = t->offset;
++	uint64_t ticks = nsamples * (uint64_t)EVENT_TICK_RATE + ta->in.ticks_rem;
++	*pulse_width = ticks / ta->rate;
++	ta->in.ticks_rem = ticks % ta->rate;
++	return sign;
++}
++
++static void alsa_set_hysteresis(struct tape *t, float hysteresis) {
++	struct tape_alsa *ta = t->data;
++	ta->in.hysteresis = hysteresis * 32768. / 100.;
++}
++
++// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
++
++// Writing.  Samples are unsigned 8-bit mono.
++
++static bool open_playback(struct tape_alsa *ta) {
++	const char *device = ta->out.device;
++	int err = snd_pcm_open(&ta->pcm, device, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK);
++	if (err < 0) {
++		LOG_MOD_WARN(MODNAME, "cannot open playback device %s: %s\n", device, snd_strerror(err));
++		ta->pcm = NULL;
++		return 0;
++	}
++	err = snd_pcm_set_params(ta->pcm, SND_PCM_FORMAT_U8, SND_PCM_ACCESS_RW_INTERLEAVED,
++				 1, ta->rate, 1, 1000000);
++	if (err < 0) {
++		LOG_MOD_WARN(MODNAME, "cannot set up playback device %s: %s\n", device, snd_strerror(err));
++		snd_pcm_close(ta->pcm);
++		ta->pcm = NULL;
++		return 0;
++	}
++	// Start playing once 300ms are queued.  The signal is produced in
++	// bursts, and not always exactly in real time; a cushion avoids gaps
++	// (latency doesn't matter when recording to a cassette).
++	snd_pcm_sw_params_t *sw;
++	if (snd_pcm_sw_params_malloc(&sw) == 0) {
++		if (snd_pcm_sw_params_current(ta->pcm, sw) == 0) {
++			snd_pcm_sw_params_set_start_threshold(ta->pcm, sw, ta->rate * 3 / 10);
++			snd_pcm_sw_params(ta->pcm, sw);
++		}
++		snd_pcm_sw_params_free(sw);
++	}
++	NOTE("playing to %s, %u Hz\n", device, ta->rate);
++	return 1;
++}
++
++static void play(struct tape_alsa *ta, const uint8_t *p, size_t n) {
++	if (!ta->pcm) {
++		if (ta->out.open_failed)
++			return;
++		if (!open_playback(ta)) {
++			ta->out.open_failed = 1;
++			return;
++		}
++	}
++	while (n > 0) {
++		snd_pcm_sframes_t w = snd_pcm_writei(ta->pcm, p, n);
++		if (w == -EAGAIN) {
++			// Buffer full: wait a little, but never hold up the
++			// emulator for long; drop the audio if it stays full
++			if (snd_pcm_wait(ta->pcm, 50) <= 0)
++				return;
++			continue;
++		}
++		if (w < 0) {
++			// Running dry after the motor was off is normal
++			if (w == -EPIPE)
++				ta->out.underruns++;
++			if (snd_pcm_recover(ta->pcm, w, 1) < 0)
++				return;
++			continue;
++		}
++		p += w;
++		n -= w;
++		ta->out.nframes += w;
++	}
++}
++
++static void emit(struct tape_alsa *ta, const uint8_t *p, size_t n) {
++	if (n == 0)
++		return;
++	play(ta, p, n);
++	ta->out.last_sample = p[n - 1];
++}
++
++static void flush_block(struct tape_alsa *ta) {
++	emit(ta, ta->out.block, ta->out.block_length);
++	ta->out.block_length = 0;
++}
++
++static void gate_close(struct tape_alsa *ta) {
++	ta->out.gate_open = 0;
++	ta->out.have_ref = 0;
++	ta->out.ring_head = ta->out.ring_count = 0;
++}
++
++static void write_sample(struct tape_alsa *ta, uint8_t s) {
++	if (!ta->out.gate_open) {
++		if (!ta->out.have_ref) {
++			ta->out.ref = s;
++			ta->out.have_ref = 1;
++		}
++		if (abs(s - ta->out.ref) <= GATE_THRESHOLD) {
++			ta->out.ring[ta->out.ring_head] = s;
++			ta->out.ring_head = (ta->out.ring_head + 1) % ta->out.ring_size;
++			if (ta->out.ring_count < ta->out.ring_size)
++				ta->out.ring_count++;
++			return;
++		}
++		// The signal starts.  First the quiet half second before it
++		// (the pause before a block's leader).
++		ta->out.gate_open = 1;
++		size_t tail = (ta->out.ring_head + ta->out.ring_size - ta->out.ring_count) % ta->out.ring_size;
++		size_t first = ta->out.ring_size - tail;
++		if (first > ta->out.ring_count)
++			first = ta->out.ring_count;
++		emit(ta, ta->out.ring + tail, first);
++		emit(ta, ta->out.ring, ta->out.ring_count - first);
++		ta->out.ring_count = 0;
++		ta->out.quiet_ref = s;
++		ta->out.quiet_length = 0;
++	}
++	// A second without a change ends the recording, for machines that
++	// can't switch the motor off (MC-10)
++	if (abs(s - ta->out.quiet_ref) > GATE_THRESHOLD) {
++		ta->out.quiet_ref = s;
++		ta->out.quiet_length = 0;
++	} else if (++ta->out.quiet_length > ta->rate) {
++		flush_block(ta);
++		gate_close(ta);
++		return;
++	}
++	ta->out.block[ta->out.block_length++] = s;
++	if (ta->out.block_length >= sizeof(ta->out.block))
++		flush_block(ta);
++}
++
++static int alsa_sample_out(struct tape *t, uint8_t sample, int length) {
++	struct tape_alsa *ta = t->data;
++	if (!ta->writing || length < 0)
++		return -1;
++	// Same level as written to audio files
++	uint8_t s = (int)((((float)sample - 128.) / 181.) * 127.5) + 0x80;
++	uint64_t ticks = (uint64_t)length * ta->rate + ta->out.ticks_rem;
++	unsigned nsamples = ticks / EVENT_TICK_RATE;
++	ta->out.ticks_rem = ticks % EVENT_TICK_RATE;
++	for (unsigned i = 0; i < nsamples; i++)
++		write_sample(ta, s);
++	t->offset += nsamples;
++	t->size = t->offset;
++	return 0;
++}
++
++// Also called at other times when the motor is off, so only acts if there was
++// a signal.
++
++static void alsa_motor_off(struct tape *t) {
++	struct tape_alsa *ta = t->data;
++	if (ta->writing && ta->out.gate_open) {
++		flush_block(ta);
++		// 300ms of the last level, so the end of the block is played
++		// completely before the output runs dry
++		uint8_t pad[512];
++		memset(pad, ta->out.last_sample, sizeof(pad));
++		for (size_t n = ta->rate * 3 / 10; n > 0; ) {
++			size_t k = n < sizeof(pad) ? n : sizeof(pad);
++			play(ta, pad, k);
++			n -= k;
++		}
++		NOTE("motor off: %llu frames played so far, %u restarts after pauses\n", ta->out.nframes, ta->out.underruns);
++	}
++	gate_close(ta);
++}
++
++#endif
+diff -ruN a/src/tape_alsa.h b/src/tape_alsa.h
+--- a/src/tape_alsa.h	1969-12-31 19:00:00.000000000 -0500
++++ b/src/tape_alsa.h	2027-01-01 20:52:26.800836242 -0500
+@@ -0,0 +1,35 @@
++/** \file
++ *
++ *  \brief Cassette port connected to a sound card.
++ *
++ *  This file is part of XRoar, a Dragon/Tandy CoCo emulator.
++ *
++ *  XRoar is free software; you can redistribute it and/or modify it under the
++ *  terms of the GNU General Public License as published by the Free Software
++ *  Foundation, either version 3 of the License, or (at your option) any later
++ *  version.
++ *
++ *  See COPYING.GPL for redistribution conditions.
++ */
++
++#ifndef XROAR_TAPE_ALSA_H_
++#define XROAR_TAPE_ALSA_H_
++
++#include <stdbool.h>
++
++struct tape;
++
++// Tape "file names" starting with this are ALSA devices, e.g. "alsa:default".
++
++#define TAPE_ALSA_PREFIX "alsa:"
++
++// Open ALSA device as a tape.  Mode "r..." captures (cassette player), "w..."
++// plays (cassette recorder).  Returns NULL on error.
++
++struct tape *tape_alsa_open(const char *device, const char *mode, int rate);
++
++// True if tape is an ALSA device.
++
++bool tape_is_alsa(struct tape const *t);
++
++#endif
+diff -ruN a/src/tape.c b/src/tape.c
+--- a/src/tape.c	2026-10-03 16:08:40.000000000 -0400
++++ b/src/tape.c	2027-01-01 20:43:27.123348426 -0500
+@@ -38,6 +38,7 @@
+ #include "snapshot.h"
+ #include "sound.h"
+ #include "tape.h"
++#include "tape_alsa.h"
+ #include "ui.h"
+ #include "xroar.h"
+ 
+@@ -555,12 +556,22 @@
+ 
+ // ---------------------------------------------------------------------------
+ 
++// A sound card can't be paused: its tape is always playing.
++
++static bool start_paused(struct tape_interface const *ti) {
++#if defined(HAVE_ALSA_AUDIO) && defined(HAVE_PTHREADS)
++	if (tape_is_alsa(ti->tape_input) || tape_is_alsa(ti->tape_output))
++		return 0;
++#endif
++	return ti->default_paused;
++}
++
+ void tape_reset(struct tape_interface *ti) {
+ 	struct tape_interface_private *tip = (struct tape_interface_private *)ti;
+ 	tape_close_writing(ti);
+ 	tip->motor = 0;
+ 	event_dequeue(&tip->waggle_event);
+-	ui_update_state(-1, ui_tag_tape_playing, !ti->default_paused, NULL);
++	ui_update_state(-1, ui_tag_tape_playing, !start_paused(ti), NULL);
+ }
+ 
+ struct tape *tape_open(const char *filename, const char *mode) {
+@@ -568,6 +579,17 @@
+ 		return NULL;
+ 	}
+ 	int ao_rate = xroar.cfg.tape.ao_rate > 0 ? xroar.cfg.tape.ao_rate : 9600;
++#if defined(HAVE_ALSA_AUDIO) && defined(HAVE_PTHREADS)
++	// Sound card instead of a file
++	if (strncmp(filename, TAPE_ALSA_PREFIX, strlen(TAPE_ALSA_PREFIX)) == 0) {
++		int rate = xroar.cfg.tape.ao_rate > 0 ? xroar.cfg.tape.ao_rate : 44100;
++		struct tape *at = tape_alsa_open(filename + strlen(TAPE_ALSA_PREFIX), mode, rate);
++		if (at) {
++			at->type = FILETYPE_WAV;
++		}
++		return at;
++	}
++#endif
+ 	int type = xroar_filetype_by_ext(filename);
+ 	// Read-only filetypes
+ 	if (type == FILETYPE_K7 || type == FILETYPE_ASC) {
+@@ -623,7 +645,7 @@
+ 	if (tip->tape_rewrite) {
+ 		rewrite_tape_desync(tip, xroar.cfg.tape.rewrite_leader);
+ 	}
+-	ui_update_state(-1, ui_tag_tape_playing, !ti->default_paused, NULL);
++	ui_update_state(-1, ui_tag_tape_playing, !start_paused(ti), NULL);
+ 
+ 	if (logging.level >= 1) {
+ 		LOG_MOD_PRINT("tape", "reading: %s", filename);
+@@ -649,7 +671,7 @@
+ 	}
+ 	ti->tape_output->tape_interface = ti;
+ 
+-	ui_update_state(-1, ui_tag_tape_playing, !ti->default_paused, NULL);
++	ui_update_state(-1, ui_tag_tape_playing, !start_paused(ti), NULL);
+ 	tip->rewrite.bit_count = 0;
+ 	tip->rewrite.silence = 1;
+ 	if (logging.level >= 1) {
+diff -ruN a/src/xroar.c b/src/xroar.c
+--- a/src/xroar.c	2027-01-01 16:37:31.370549437 -0500
++++ b/src/xroar.c	2027-01-01 20:52:26.802836311 -0500
+@@ -72,6 +72,7 @@
+ #include "snapshot.h"
+ #include "sound.h"
+ #include "tape.h"
++#include "tape_alsa.h"
+ #include "trap.h"
+ #include "ui.h"
+ #include "vdg_palette.h"
+@@ -160,6 +161,8 @@
+ 		int fast;
+ 		int pad_auto;
+ 		int rewrite;
++		char *alsa_in;  // ALSA capture device
++		char *alsa_out;  // ALSA playback device
+ 	} tape;
+ 
+ 	// Keyboard
+@@ -1324,6 +1327,20 @@
+ 			}
+ 		}
+ 
++		// Cassette port connected to a sound card, unless a file is attached
++		if (private_cfg.tape.alsa_in && !xroar.tape_interface->tape_input) {
++			sds name = sdscat(sdsnew(TAPE_ALSA_PREFIX), private_cfg.tape.alsa_in);
++			tape_open_reading(xroar.tape_interface, name);
++			sdsfree(name);
++			// It works in real time
++			ui_update_state(-1, ui_tag_tape_flag_fast, 0, NULL);
++		}
++		if (private_cfg.tape.alsa_out && !xroar.tape_interface->tape_output) {
++			sds name = sdscat(sdsnew(TAPE_ALSA_PREFIX), private_cfg.tape.alsa_out);
++			tape_open_writing(xroar.tape_interface, name);
++			sdsfree(name);
++		}
++
+ 		// Binaries - delay loading by 2s
+ 		if (private_cfg.file.binaries) {
+ 			event_queue_auto(UI_EVENT_LIST, DELEGATE_AS0(void, do_load_binaries, NULL), EVENT_MS(2000));
+@@ -2908,6 +2925,8 @@
+ 	{ XC_SET_INT("tape-rewrite-gap-ms", &xroar.cfg.tape.rewrite_gap_ms) },
+ 	{ XC_SET_INT("tape-rewrite-leader", &xroar.cfg.tape.rewrite_leader) },
+ 	{ XC_SET_INT("tape-ao-rate", &xroar.cfg.tape.ao_rate) },
++	{ XC_SET_STRING("tape-in-alsa", &private_cfg.tape.alsa_in) },
++	{ XC_SET_STRING("tape-out-alsa", &private_cfg.tape.alsa_out) },
+ 	/* Backwards-compatibility: */
+ 	{ XC_SET_NONE("tape-pad"), .deprecated = 1 },
+ 
+@@ -3128,6 +3147,10 @@
+ "  -tape-rewrite-gap-ms MS   gap length during tape rewriting (1-5000ms) [500]\n"
+ "  -tape-rewrite-leader B    rewrite leader length in bytes (1-2048) [256]\n"
+ "  -tape-ao-rate HZ          set tape writing frame rate\n"
++#if defined(HAVE_ALSA_AUDIO) && defined(HAVE_PTHREADS)
++"  -tape-in-alsa DEVICE      read tape from ALSA capture DEVICE\n"
++"  -tape-out-alsa DEVICE     write tape to ALSA playback DEVICE\n"
++#endif
+ "\n"
+ 
+ " Floppy disks:\n"
+@@ -3378,6 +3401,8 @@
+ 	xroar_cfg_print_bool(f, all, "tape-pad-auto", private_cfg.tape.pad_auto, 1);
+ 	xroar_cfg_print_bool(f, all, "tape-rewrite", private_cfg.tape.rewrite, 0);
+ 	xroar_cfg_print_int_nz(f, all, "tape-ao-rate", xroar.cfg.tape.ao_rate);
++	xroar_cfg_print_string(f, all, "tape-in-alsa", private_cfg.tape.alsa_in, NULL);
++	xroar_cfg_print_string(f, all, "tape-out-alsa", private_cfg.tape.alsa_out, NULL);
+ 	fputs("\n", f);
+ 
+ 	fputs("# Disks\n", f);

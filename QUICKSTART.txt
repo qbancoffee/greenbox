@@ -168,7 +168,6 @@ Handy extras go in the XROAR_EXTRA_ARGS line, inside the quotes:
 
     -load-fd0 /data/disks/game.dsk    put a disk in drive 0
     -run /data/disks/game.ccc         load a cartridge/program and start it
-    -load-tape /data/disks/prog.cas   attach a cassette file (CLOAD)
     -ram 128                          change memory (CoCo 3: 128 or 512)
     -ccr 5bit                         NTSC artifact colours (CoCo 1/2 games)
     -vo-picture zoomed                bigger picture, less border
@@ -180,7 +179,7 @@ Handy extras go in the XROAR_EXTRA_ARGS line, inside the quotes:
         XROAR_EXTRA_ARGS="-load-fd0 /data/disks/os9.dsk"
   * Too loud or too quiet? Set GREENBOX_VOLUME=0 ... 100 (default 80).
   * No sound, or sound on the wrong output (HDMI vs. speakers)? Choose
-    it in the settings menu: Sound output. (Automatic picks the speaker/
+    it in the settings menu: Sound device. (Automatic picks the speaker/
     headphone jack, or the monitor's HDMI sound if the PC has no jack.)
 
 Advanced: a full XRoar configuration file, GBOXDATA/xroar.conf, overrides
@@ -226,7 +225,6 @@ Use the arrow keys and Enter. Esc goes back. You can change:
   - the disk in drive 0 at start-up (from the stick's disks folder);
   - serial: what is connected to the CoCo's serial port (a device,
     DriveWire or nothing), and which port of the PC it is;
-  - the cassette through the sound card (see CASSETTES below);
   - the keyboard: your PC keyboard's language (US, UK, German, French,
     ...), its physical layout (normally Automatic), and how keys map:
     "by position" works like the real CoCo keyboard and suits games;
@@ -249,8 +247,12 @@ small text files in the stick's profiles folder, editable on any PC.
 
 It can also save a diagnostic log (on GBOXDATA or on any FAT32/exFAT USB
 drive, which you can plug in at that moment), open a maintenance shell, restart or
-switch off the PC. "Save and start the machine" writes your choices into
-greenbox.env on the stick (its comments are kept) and starts the emulator.
+switch off the PC. Every change is written to the stick's greenbox.env at
+once and kept until you change it; "Start the machine" (or Esc) starts the
+emulator. "Reset all settings to defaults" puts everything in the menu back
+to how it came (ROMs, disks and profiles are kept).
+Writing a new image onto the stick also starts from the defaults: copy
+greenbox.env and your folders off first, and back on afterwards.
 
 When booted from a CD, settings last only until the PC is switched off.
 The GRUB menu (hold Shift at power-on) also has a "Settings menu" entry.
@@ -288,7 +290,7 @@ Adding ROMs or disk images to an installed PC later: copy them onto any
 USB stick (FAT, exFAT or NTFS; any folders), plug it in, open the
 settings menu and choose "Import ROMs and disks from a USB stick". Tick
 the files you want; .rom files (and anything in a "roms" folder) go to
-roms, disk/tape/program images (.dsk .vdk .jvc .dmk .os9 .vhd .cas .wav
+roms, disk/tape/program images (.dsk .vdk .jvc .dmk .os9 .vhd .cas
 .ccc .pak .bin) go to disks. The stick is only read, never changed.
 
 
@@ -408,7 +410,7 @@ You need:
        Dragon 64, Tano Dragon   19200
 
 2. In the settings menu choose Serial > DriveWire and the port.
-3. Save and start the machine. The start-up screen should mention HDB-DOS.
+3. Start the machine. The start-up screen should mention HDB-DOS.
 4. Type DIR to list drive 0 on the server, LOAD"NAME" and RUN as with a
    floppy. DRIVE 1 switches to the server's drive 1.
 
@@ -486,7 +488,7 @@ free (GPL); ROMs are still needed and are not included.
 1. Settings menu > Computer: the machine the disk is made for (a 6309
    image only runs on a "6309" machine).
 2. Drive 0 disk: the matching nos9... image. Serial: not DriveWire.
-3. Save and start the machine, then type DOS (Dragon: BOOT).
+3. Start the machine, then type DOS (Dragon: BOOT).
 
 disks\drivewire\ has the same systems for booting from a DriveWire
 server instead (see the README there); they do not boot from the
@@ -496,19 +498,17 @@ floppy. sources\ holds the NitrOS-9 source code.
 CASSETTES THROUGH THE SOUND CARD (CLOAD / CSAVE)
 -----------------------------------------------------------------------
 
-The emulated cassette port can be connected to the PC's sound card, so
-a real cassette player and recorder work like on a real CoCo.
+The emulated cassette port is always connected to the sound device the
+emulator plays on, so a real cassette player and recorder work like on a
+real CoCo. There is nothing to switch on.
 
-1. Settings menu > Cassette > On. Choose the sound card the cassette is
-   connected to (a USB audio adapter appears in the list when plugged
-   in), and the input level (50% to start with).
+1. If you use a USB audio adapter, check that it is the "Sound device" in
+   the settings menu. CSAVE's level follows the volume (volume keys).
 2. Connect the player's earphone output to the PC's line-in or mic
    input, and/or the PC's headphone output to the recorder's input.
 3. CLOAD: type CLOAD (or CLOAD"NAME"), press Enter, then press play on
    the cassette. "S" means searching, "F NAME" found.
    CSAVE: press record on the recorder, then type CSAVE"NAME".
-   Every CSAVE is also kept as a WAV file in the stick's tapes folder
-   (csave-001.wav, csave-002.wav, ...: one file per session).
 
 Tips:
   - Laptop headset jacks (one combined socket) expect a microphone on a
@@ -516,15 +516,15 @@ Tips:
     audio adapter with separate mic/line-in and headphone sockets is the
     easiest way.
   - If CLOAD never finds the program, change the player's volume (start
-    around a third) or the input level in the menu.
+    around a third) or GREENBOX_TAPE_LEVEL in
+    greenbox.env.
   - The PC can't switch the cassette motor (the CoCo's remote plug):
     start and stop the tape by hand. Programs that stop the motor
     between parts may need to be paused by hand at that point.
-  - Fast tape loading is switched off while the cassette is on.
   - greenbox-log.txt has a "Cassette" section if it doesn't work.
   - CLOAD and CLOADM (machine-language programs) both work from a real
-    tape player or from a WAV played on another computer. CSAVEM
-    hasn't been tested yet.
+    tape player or from a WAV played on another computer. So do
+    CSAVE and CSAVEM to a real recorder.
 
 -----------------------------------------------------------------------
 TROUBLESHOOTING
@@ -544,7 +544,7 @@ Picture glitches, or the emulator crashes, on one PC only
 The settings menu opens by itself with "The emulator stopped"
     The emulator crashed or refused to start with the chosen computer
     (usually a missing ROM). The message shows the end of its log.
-    Choose another computer, or add the ROM and choose "Save and start".
+    Choose another computer, or add the ROM and choose "Start the machine".
 
 Screen of "@" characters or coloured blocks
     The emulator is running but has no BASIC ROM for that model. Check

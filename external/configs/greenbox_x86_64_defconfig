@@ -140,7 +140,6 @@ BR2_PACKAGE_GREENBOX_SERIAL=y
 # Settings menu (greenbox-menu) and its key helper.
 BR2_PACKAGE_DIALOG=y
 BR2_PACKAGE_GREENBOX_KEYS=y
-BR2_PACKAGE_GREENBOX_TAPE=y
 BR2_PACKAGE_GREENBOX_FREE_DISKS=y
 BR2_PACKAGE_GREENBOX_HDBDOS=y
 # Installer (greenbox-install): FAT32 formatting and the UEFI boot entry.
